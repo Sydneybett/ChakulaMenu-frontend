@@ -1,0 +1,793 @@
+import AdminPanel from "./AdminPanel";
+import { useEffect, useState } from "react";
+import axios from "axios";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+
+const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+
+export default function App() {
+  const [token, setToken] = useState(localStorage.getItem("chakula_token") || "");
+  const [sellerUser, setSellerUser] = useState(localStorage.getItem("chakula_user") || "");
+
+  const [activeRequests, setActiveRequests] = useState(0);
+  const [manualLoading, setManualLoading] = useState(false);
+  const isBusy = activeRequests > 0 || manualLoading;
+
+  const [authMode, setAuthMode] = useState("login");
+  const [showPwd, setShowPwd] = useState(false);
+  const [authMsg, setAuthMsg] = useState("");
+  const [authError, setAuthError] = useState("");
+
+  const [loginId, setLoginId] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [idNumber, setIdNumber] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [otpCode, setOtpCode] = useState("");
+
+  const [isStaff, setIsStaff] = useState(() => localStorage.getItem("cm_is_staff") === "true");
+  const [tab, setTab] = useState("log");
+  const [toast, setToast] = useState("");
+  const [staffList, setStaffList] = useState(() => JSON.parse(localStorage.getItem("cm_staff") || "[]"));
+  const [menuList, setMenuList] = useState(() => JSON.parse(localStorage.getItem("cm_menu") || "[]"));
+  const [logs, setLogs] = useState(() => JSON.parse(localStorage.getItem("cm_logs") || "[]"));
+
+  const [searchTerm, setSearchTerm] = useState("");
+  const [onlyUnpaid, setOnlyUnpaid] = useState(false);
+
+  const today = new Date().toISOString().split("T")[0];
+  const [selectedMonth, setSelectedMonth] = useState(today.slice(0, 7));
+
+  const [editingMealId, setEditingMealId] = useState(null);
+  const [date, setDate] = useState(today);
+  const [selectedStaff, setSelectedStaff] = useState("");
+  const [selectedFood, setSelectedFood] = useState("");
+  const [quantity, setQuantity] = useState(1);
+  const [paymentMethod, setPaymentMethod] = useState("CASH");
+  const [isPaid, setIsPaid] = useState(false);
+
+  const [editingStaffId, setEditingStaffId] = useState(null);
+  const [newStaffName, setNewStaffName] = useState("");
+  const [newStaffRole, setNewStaffRole] = useState("Staff");
+
+  const [editingFoodId, setEditingFoodId] = useState(null);
+  const [newFoodName, setNewFoodName] = useState("");
+  const [newFoodPrice, setNewFoodPrice] = useState("");
+
+  const authHeaders = { headers: { Authorization: `Token ${token}` } };
+
+  useEffect(() => {
+    const reqId = axios.interceptors.request.use(
+      (config) => {
+        setActiveRequests((c) => c + 1);
+        return config;
+      },
+      (error) => {
+        setActiveRequests((c) => Math.max(0, c - 1));
+        return Promise.reject(error);
+      }
+    );
+    const resId = axios.interceptors.response.use(
+      (response) => {
+        setActiveRequests((c) => Math.max(0, c - 1));
+        return response;
+      },
+      (error) => {
+        setActiveRequests((c) => Math.max(0, c - 1));
+        return Promise.reject(error);
+      }
+    );
+    return () => {
+      axios.interceptors.request.eject(reqId);
+      axios.interceptors.response.eject(resId);
+    };
+  }, []);
+
+  const notify = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3000);
+  };
+
+  const switchAuthMode = (mode) => {
+    setAuthMode(mode);
+    setAuthError("");
+    setAuthMsg("");
+    setShowPwd(false);
+  };
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    if (isBusy) return;
+    setAuthError("");
+    try {
+      const res = await axios.post(`${API_URL}/login/`, { username: loginId, password });
+      localStorage.setItem("chakula_token", res.data.token);
+      localStorage.setItem("chakula_user", res.data.display_name);
+      setSellerUser(res.data.display_name);
+      const staffFlag = Boolean(res.data.is_staff);
+      setIsStaff(staffFlag);
+      localStorage.setItem("cm_is_staff", staffFlag ? "true" : "false");
+      setPassword("");
+      setManualLoading(true);
+      setAuthMsg("Login successful! Loading ChakulaMenu...");
+      setTimeout(() => {
+        setToken(res.data.token);
+        setAuthMsg("");
+        setManualLoading(false);
+      }, 1200);
+    } catch (err) {
+      if (err.response?.data?.needs_verification) {
+        setEmail(err.response.data.email);
+        switchAuthMode("verify");
+        setAuthError("Please enter the verification code sent to your email.");
+      } else {
+        setAuthError(err.response?.data?.error || "Invalid login credentials.");
+      }
+    }
+  };
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    if (isBusy) return;
+    setAuthError("");
+    try {
+      const res = await axios.post(`${API_URL}/register/`, {
+        full_name: fullName, email, id_number: idNumber, phone_number: phoneNumber, password,
+      });
+      setAuthMsg(res.data.message);
+      setPassword("");
+      setAuthMode("verify");
+    } catch (err) {
+      setAuthError(err.response?.data?.error || "Registration failed.");
+    }
+  };
+
+  const handleVerifyEmail = async (e) => {
+    e.preventDefault();
+    if (isBusy) return;
+    setAuthError("");
+    try {
+      const res = await axios.post(`${API_URL}/verify-email/`, {
+        email,
+        code: otpCode,
+        frontend_url: window.location.origin,
+      });
+      setOtpCode("");
+      setLoginId(email);
+      switchAuthMode("login");
+      setAuthMsg(res.data.message);
+    } catch (err) {
+      setAuthError(err.response?.data?.error || "Invalid verification code.");
+    }
+  };
+
+  const handleForgotPassword = async (e) => {
+    e.preventDefault();
+    if (isBusy) return;
+    setAuthError("");
+    try {
+      const res = await axios.post(`${API_URL}/forgot-password/`, { email });
+      setAuthMsg(res.data.message);
+      setAuthMode("reset");
+    } catch (err) {
+      setAuthError(err.response?.data?.error || "Email not found.");
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    if (isBusy) return;
+    setAuthError("");
+    try {
+      const res = await axios.post(`${API_URL}/reset-password/`, { email, code: otpCode, new_password: password });
+      setOtpCode("");
+      setPassword("");
+      setLoginId(email);
+      switchAuthMode("login");
+      setAuthMsg(res.data.message);
+    } catch (err) {
+      setAuthError(err.response?.data?.error || "Could not reset password.");
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("cm_is_staff");
+    setIsStaff(false);
+    localStorage.removeItem("chakula_token");
+    localStorage.removeItem("chakula_user");
+    setToken("");
+    setSellerUser("");
+  };
+
+  const fetchAllData = async () => {
+    if (!token) return;
+    try {
+      const [sRes, mRes, lRes] = await Promise.all([
+        axios.get(`${API_URL}/staff/`, authHeaders),
+        axios.get(`${API_URL}/menu/`, authHeaders),
+        axios.get(`${API_URL}/logs/`, authHeaders),
+      ]);
+      setStaffList(sRes.data);
+      setMenuList(mRes.data);
+      setLogs(lRes.data);
+      localStorage.setItem("cm_staff", JSON.stringify(sRes.data));
+      localStorage.setItem("cm_menu", JSON.stringify(mRes.data));
+      localStorage.setItem("cm_logs", JSON.stringify(lRes.data));
+      if (sRes.data.length > 0 && !selectedStaff) setSelectedStaff(sRes.data[0].id);
+      if (mRes.data.length > 0 && !selectedFood) setSelectedFood(mRes.data[0].id);
+    } catch (err) {
+      if (err.response?.status === 401) handleLogout();
+    }
+  };
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("confirmed") === "1") {
+      setAuthMsg("Gmail confirmation link verified! Your account is active—log in below.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+    fetchAllData();
+  }, [token]);
+
+  const loadingBadge = isBusy && (
+    <div className="loading-pill">
+      <span className="spinner"></span>
+      <span>Loading...</span>
+    </div>
+  );
+
+  const passwordInput = (labelText, placeholderText = "Enter password") => (
+    <div style={{ marginBottom: "12px" }}>
+      <label>{labelText}</label>
+      <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+        <input type={showPwd ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={placeholderText} style={{ paddingRight: "65px" }} required />
+        <button type="button" onClick={() => setShowPwd(!showPwd)} style={{ position: "absolute", right: "8px", background: "transparent", border: "none", color: "#15803d", fontWeight: 700, fontSize: "0.8rem", cursor: "pointer" }}>
+          {showPwd ? "Hide" : "Show"}
+        </button>
+      </div>
+    </div>
+  );
+
+  if (!token) {
+    return (
+      <div className="login-wrapper">
+        {loadingBadge}
+        <img src="/float1.png" alt="Left Background" className="floating-pic floating-left" />
+        <img src="/float2.png" alt="Right Background" className="floating-pic floating-right" />
+        <div className="container" style={{ maxWidth: "430px", width: "100%", position: "relative", zIndex: 2 }}>
+          <header style={{ justifyContent: "center", textAlign: "center", flexDirection: "column", gap: "8px" }}>
+            <img src="/login-logo.png" alt="ChakulaMenu Logo" style={{ width: "82px", height: "82px", objectFit: "cover", borderRadius: "50%", border: "3px solid white" }} />
+            <div><h1>ChakulaMenu</h1><small>Seller & Cashier Portal</small></div>
+          </header>
+
+          {authMode === "login" && (
+            <form className="card" onSubmit={handleLogin}>
+              <h3>Seller Login</h3>
+              {authMsg && <div style={{ background: "#dcfce7", color: "#166534", padding: "10px", borderRadius: "8px", marginBottom: "10px", fontWeight: 700, textAlign: "center" }}>{authMsg}</div>}
+              {authError && <p style={{ color: "#dc2626", fontSize: "0.85rem", fontWeight: 600 }}>{authError}</p>}
+              <div style={{ marginBottom: "12px" }}><label>Email or Username</label><input type="text" value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="seller@hotel.com" required /></div>
+              {passwordInput("Password")}
+              <div style={{ textAlign: "right", marginBottom: "8px" }}>
+                <button type="button" disabled={isBusy} onClick={() => switchAuthMode("forgot")} style={{ background: "none", border: "none", color: "#14532d", fontWeight: 700, cursor: "pointer", fontSize: "0.85rem" }}>Forgot Password?</button>
+              </div>
+              <button type="submit" className="primary" style={{ marginTop: 0 }} disabled={isBusy}>{isBusy ? "Loading..." : "Login to Shift"}</button>
+              <p style={{ textAlign: "center", marginTop: "14px", fontSize: "0.9rem", fontWeight: 600 }}>
+                New seller? <button type="button" disabled={isBusy} onClick={() => switchAuthMode("register")} style={{ background: "none", border: "none", color: "#14532d", fontWeight: 800, cursor: "pointer" }}>Create Seller Account</button>
+              </p>
+            </form>
+          )}
+
+          {authMode === "register" && (
+            <form className="card" onSubmit={handleRegister}>
+              <h3>Create Seller Account</h3>
+              {authError && <p style={{ color: "#dc2626", fontSize: "0.85rem" }}>{authError}</p>}
+              <div style={{ marginBottom: "10px" }}><label>Full Name</label><input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} required /></div>
+              <div style={{ marginBottom: "10px" }}><label>Email Address</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
+              <div className="grid" style={{ marginBottom: "10px" }}>
+                <div><label>National ID No.</label><input type="text" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} required /></div>
+                <div><label>Phone Number</label><input type="tel" value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} required /></div>
+              </div>
+              {passwordInput("Create Password")}
+              <button type="submit" className="primary" disabled={isBusy}>{isBusy ? "Loading..." : "Register & Send Email Code"}</button>
+              <p style={{ textAlign: "center", marginTop: "12px" }}><button type="button" disabled={isBusy} onClick={() => switchAuthMode("login")} style={{ background: "none", border: "none", color: "#14532d", fontWeight: 700, cursor: "pointer" }}>Back to Login</button></p>
+            </form>
+          )}
+
+          {authMode === "verify" && (
+            <form className="card" onSubmit={handleVerifyEmail}>
+              <h3>Verify Your Email</h3>
+              {authMsg && <p style={{ color: "#15803d", fontSize: "0.85rem" }}>{authMsg}</p>}
+              {authError && <p style={{ color: "#dc2626", fontSize: "0.85rem" }}>{authError}</p>}
+              <div style={{ marginBottom: "12px" }}><label>6-Digit Verification Code</label><input type="text" maxLength="6" value={otpCode} onChange={(e) => setOtpCode(e.target.value)} required /></div>
+              <button type="submit" className="primary" disabled={isBusy}>{isBusy ? "Loading..." : "Verify & Send Confirmation Link"}</button>
+            </form>
+          )}
+
+          {authMode === "forgot" && (
+            <form className="card" onSubmit={handleForgotPassword}>
+              <h3>Forgot Password</h3>
+              {authError && <p style={{ color: "#dc2626", fontSize: "0.85rem" }}>{authError}</p>}
+              <div style={{ marginBottom: "12px" }}><label>Email Address</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
+              <button type="submit" className="primary" disabled={isBusy}>{isBusy ? "Loading..." : "Send Reset Code"}</button>
+              <p style={{ textAlign: "center", marginTop: "12px" }}><button type="button" disabled={isBusy} onClick={() => switchAuthMode("login")} style={{ background: "none", border: "none", color: "#14532d", fontWeight: 700, cursor: "pointer" }}>Back to Login</button></p>
+            </form>
+          )}
+
+          {authMode === "reset" && (
+            <form className="card" onSubmit={handleResetPassword}>
+              <h3>Reset Password</h3>
+              {authMsg && <p style={{ color: "#15803d", fontSize: "0.85rem" }}>{authMsg}</p>}
+              {authError && <p style={{ color: "#dc2626", fontSize: "0.85rem" }}>{authError}</p>}
+              <div style={{ marginBottom: "12px" }}><label>6-Digit Email Code</label><input type="text" maxLength="6" value={otpCode} onChange={(e) => setOtpCode(e.target.value)} required /></div>
+              {passwordInput("New Password", "Enter new password")}
+              <button type="submit" className="primary" disabled={isBusy}>{isBusy ? "Loading..." : "Save New Password"}</button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const currentFood = menuList.find((i) => i.id === Number(selectedFood));
+  const currentRate = currentFood ? Number(currentFood.price) : 0;
+  const totalAmount = currentRate * Number(quantity || 0);
+
+  const filteredLogs = logs.filter((l) => {
+    const matchesText = l.staff_name.toLowerCase().includes(searchTerm.toLowerCase()) || l.food_name.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesPaid = onlyUnpaid ? !l.is_paid : true;
+    return matchesText && matchesPaid;
+  });
+
+  const monthLogs = logs.filter((l) => l.date.startsWith(selectedMonth));
+  const staffTotalsMap = {};
+  monthLogs.forEach((l) => {
+    if (!staffTotalsMap[l.staff_name]) {
+      staffTotalsMap[l.staff_name] = { name: l.staff_name, qty: 0, paid: 0, unpaid: 0, total: 0 };
+    }
+    const amt = Number(l.total_amount);
+    staffTotalsMap[l.staff_name].qty += Number(l.quantity);
+    staffTotalsMap[l.staff_name].total += amt;
+    if (l.is_paid) staffTotalsMap[l.staff_name].paid += amt;
+    else staffTotalsMap[l.staff_name].unpaid += amt;
+  });
+  const staffSummaryRows = Object.values(staffTotalsMap).sort((a, b) => b.total - a.total);
+  const monthCumulativeTotal = staffSummaryRows.reduce((s, r) => s + r.total, 0);
+  const monthPaidTotal = staffSummaryRows.reduce((s, r) => s + r.paid, 0);
+  const monthUnpaidTotal = staffSummaryRows.reduce((s, r) => s + r.unpaid, 0);
+
+  const monthlyHistoryMap = {};
+  logs.forEach((l) => {
+    const mKey = l.date.slice(0, 7);
+    if (!monthlyHistoryMap[mKey]) monthlyHistoryMap[mKey] = { month: mKey, items: 0, paid: 0, unpaid: 0, cumulative: 0 };
+    const amt = Number(l.total_amount);
+    monthlyHistoryMap[mKey].items += Number(l.quantity);
+    monthlyHistoryMap[mKey].cumulative += amt;
+    if (l.is_paid) monthlyHistoryMap[mKey].paid += amt;
+    else monthlyHistoryMap[mKey].unpaid += amt;
+  });
+  const monthlyHistoryRows = Object.values(monthlyHistoryMap).sort((a, b) => b.month.localeCompare(a.month));
+
+  const resetMealForm = () => {
+    setEditingMealId(null);
+    setDate(today);
+    setQuantity(1);
+    setPaymentMethod("CASH");
+    setIsPaid(false);
+  };
+
+  const handleLogMeal = async (e) => {
+    e.preventDefault();
+    if (isBusy) return;
+    if (!selectedStaff || !selectedFood) return alert("Add staff and food items first.");
+    const payload = {
+      date,
+      staff: Number(selectedStaff),
+      food_item: Number(selectedFood),
+      quantity: Number(quantity),
+      rate: currentRate,
+      payment_method: paymentMethod,
+      is_paid: isPaid,
+    };
+    if (editingMealId) {
+      await axios.patch(`${API_URL}/logs/${editingMealId}/`, payload, authHeaders);
+      notify("Meal record updated!");
+    } else {
+      await axios.post(`${API_URL}/logs/`, payload, authHeaders);
+      notify("Meal saved!");
+    }
+    resetMealForm();
+    fetchAllData();
+  };
+
+  const startEditMeal = (log) => {
+    setEditingMealId(log.id);
+    setDate(log.date);
+    setSelectedStaff(log.staff);
+    setSelectedFood(log.food_item);
+    setQuantity(log.quantity);
+    setPaymentMethod(log.payment_method);
+    setIsPaid(log.is_paid);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const togglePaidStatus = async (log) => {
+    if (isBusy) return;
+    const updated = logs.map((item) => item.id === log.id ? { ...item, is_paid: !item.is_paid } : item);
+    setLogs(updated);
+    localStorage.setItem("cm_logs", JSON.stringify(updated));
+    await axios.patch(`${API_URL}/logs/${log.id}/`, { is_paid: !log.is_paid }, authHeaders);
+    notify(log.is_paid ? "Marked Not Paid" : "Marked Paid");
+  };
+
+  const deleteMealLog = async (id) => {
+    if (isBusy || !window.confirm("Delete this meal entry?")) return;
+    const updated = logs.filter((item) => item.id !== id);
+    setLogs(updated);
+    localStorage.setItem("cm_logs", JSON.stringify(updated));
+    if (editingMealId === id) resetMealForm();
+    await axios.delete(`${API_URL}/logs/${id}/`, authHeaders);
+    notify("Entry deleted");
+  };
+
+  const handleSaveStaff = async (e) => {
+    e.preventDefault();
+    if (isBusy) return;
+    const payload = { name: newStaffName.trim(), role: newStaffRole.trim() || "Staff" };
+    if (editingStaffId) {
+      await axios.patch(`${API_URL}/staff/${editingStaffId}/`, payload, authHeaders);
+      notify("Staff updated");
+    } else {
+      await axios.post(`${API_URL}/staff/`, payload, authHeaders);
+      notify("Staff added");
+    }
+    setEditingStaffId(null);
+    setNewStaffName("");
+    setNewStaffRole("Staff");
+    fetchAllData();
+  };
+
+  const startEditStaff = (s) => {
+    setEditingStaffId(s.id);
+    setNewStaffName(s.name);
+    setNewStaffRole(s.role);
+  };
+
+  const deleteStaff = async (id) => {
+    if (isBusy || !window.confirm("Remove this staff member?")) return;
+    await axios.delete(`${API_URL}/staff/${id}/`, authHeaders);
+    notify("Staff removed");
+    fetchAllData();
+  };
+
+  const handleSaveFood = async (e) => {
+    e.preventDefault();
+    if (isBusy) return;
+    const payload = { name: newFoodName.trim(), price: Number(newFoodPrice) };
+    if (editingFoodId) {
+      await axios.patch(`${API_URL}/menu/${editingFoodId}/`, payload, authHeaders);
+      notify("Menu item updated");
+    } else {
+      await axios.post(`${API_URL}/menu/`, payload, authHeaders);
+      notify("Menu item added");
+    }
+    setEditingFoodId(null);
+    setNewFoodName("");
+    setNewFoodPrice("");
+    fetchAllData();
+  };
+
+  const startEditFood = (m) => {
+    setEditingFoodId(m.id);
+    setNewFoodName(m.name);
+    setNewFoodPrice(m.price);
+  };
+
+  const deleteFood = async (id) => {
+    if (isBusy || !window.confirm("Remove this menu item?")) return;
+    await axios.delete(`${API_URL}/menu/${id}/`, authHeaders);
+    notify("Menu item removed");
+    fetchAllData();
+  };
+
+  const seedDefaultMenu = async () => {
+    if (isBusy) return;
+    for (const item of [{ name: "Mandazi", price: 10 }, { name: "Samosa", price: 20 }, { name: "Chapati", price: 20 }]) {
+      try { await axios.post(`${API_URL}/menu/`, item, authHeaders); } catch (_) {}
+    }
+    notify("Default menu loaded");
+    fetchAllData();
+  };
+
+  const exportToPDF = async () => {
+    if (isBusy) return;
+    setManualLoading(true);
+    try {
+      const doc = new jsPDF();
+      let textStartX = 14;
+
+      try {
+        const img = new Image();
+        img.src = "/login-logo.png";
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+        });
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        canvas.getContext("2d").drawImage(img, 0, 0);
+        const logoData = canvas.toDataURL("image/png");
+        doc.addImage(logoData, "PNG", 14, 10, 18, 18);
+        textStartX = 36;
+      } catch (_) {}
+
+      doc.setFontSize(14);
+      doc.text(`ChakulaMenu Report (${selectedMonth})`, textStartX, 17);
+      doc.setFontSize(10);
+      doc.text(`Seller: ${sellerUser} | Cumulative: ${monthCumulativeTotal}/= (Paid: ${monthPaidTotal}/= | Unpaid: ${monthUnpaidTotal}/=)`, textStartX, 24);
+
+      autoTable(doc, {
+        startY: 34,
+        head: [["Staff Name", "Items", "Paid", "Not Paid", "Staff Total"]],
+        body: staffSummaryRows.map((r) => [r.name, r.qty, `${r.paid}/=`, `${r.unpaid}/=`, `${r.total}/=`]),
+      });
+
+      autoTable(doc, {
+        startY: doc.lastAutoTable.finalY + 10,
+        head: [["Date", "Staff", "Food", "Qty", "Total", "Method", "Status"]],
+        body: monthLogs.map((l) => [l.date, l.staff_name, l.food_name, l.quantity, `${l.total_amount}/=`, l.payment_method, l.is_paid ? "PAID" : "NOT PAID"]),
+      });
+
+      doc.save(`ChakulaMenu_${selectedMonth}.pdf`);
+      notify("PDF downloaded!");
+    } finally {
+      setManualLoading(false);
+    }
+  };
+
+  return (
+    <div className="portal-wrapper">
+      {loadingBadge}
+      <img src="/float1.png" alt="Left Decor" className="portal-float-img portal-float-left" />
+      <img src="/float2.png" alt="Right Decor" className="portal-float-img portal-float-right" />
+      {toast && <div className="toast-msg">{toast}</div>}
+
+      <div className="container portal-content">
+        <header>
+          <div>
+            <h1>ChakulaMenu</h1>
+            <small>Seller: <strong>{sellerUser}</strong></small>
+          </div>
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button className="secondary" disabled={isBusy} onClick={exportToPDF}>{isBusy ? "Loading..." : "Export PDF"}</button>
+            <button className="secondary" disabled={isBusy} style={{ background: "#991b1b" }} onClick={handleLogout}>Logout</button>
+          </div>
+        </header>
+
+        <div className="tabs">
+          <button disabled={isBusy} className={tab === "log" ? "active" : ""} onClick={() => setTab("log")}>Record Meal</button>
+          <button disabled={isBusy} className={tab === "summary" ? "active" : ""} onClick={() => setTab("summary")}>Totals</button>
+          <button disabled={isBusy} className={tab === "staff" ? "active" : ""} onClick={() => setTab("staff")}>Staff ({staffList.length})</button>
+          <button disabled={isBusy} className={tab === "menu" ? "active" : ""} onClick={() => setTab("menu")}>Menu ({menuList.length})</button>
+          {isStaff && <button disabled={isBusy} className={tab === "admin" ? "active" : ""} onClick={() => setTab("admin")}>Approve Sellers</button>}
+        </div>
+
+        {isStaff && tab === "admin" && <AdminPanel apiUrl={API_URL} authHeaders={authHeaders} notify={notify} />}
+
+        {tab === "log" && (
+          <>
+            <form className="card" onSubmit={handleLogMeal}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <h3>{editingMealId ? "Edit Meal Record" : "Record Staff Meal"}</h3>
+                {editingMealId && <button type="button" className="secondary" disabled={isBusy} onClick={resetMealForm}>Cancel Edit</button>}
+              </div>
+              <div className="grid">
+                <div><label>Date</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div>
+                <div><label>Staff Member</label><select value={selectedStaff} onChange={(e) => setSelectedStaff(e.target.value)} required>{staffList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+                <div><label>Food Item</label><select value={selectedFood} onChange={(e) => setSelectedFood(e.target.value)} required>{menuList.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.price}/=)</option>)}</select></div>
+                <div><label>Quantity</label><input type="number" min="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} required /></div>
+                <div>
+                  <label>Payment Method</label>
+                  <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
+                    <option value="CASH">Cash</option>
+                    <option value="TILL">M-Pesa Till</option>
+                    <option value="BONGA">Lipa na Bonga</option>
+                    <option value="DEDUCTION">Salary Deduction</option>
+                    <option value="FREE">Free Staff Meal</option>
+                  </select>
+                </div>
+                <div><label>Paid Status</label><select value={isPaid ? "true" : "false"} onChange={(e) => setIsPaid(e.target.value === "true")}><option value="false">Not Paid</option><option value="true">Paid</option></select></div>
+                <div><label>Total Amount</label><input type="text" value={`${totalAmount}/=`} readOnly /></div>
+              </div>
+              <button type="submit" className="primary" disabled={isBusy}>
+                {isBusy ? "Loading..." : (editingMealId ? "Update Meal Record" : "Save Meal Record")}
+              </button>
+            </form>
+
+            <div className="card">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
+                <h3 style={{ margin: 0 }}>Recorded Meals ({filteredLogs.length})</h3>
+                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                  <input type="text" placeholder="Search staff or food..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ width: "170px", padding: "6px 10px", fontSize: "0.85rem" }} />
+                  <label style={{ display: "flex", alignItems: "center", gap: "4px", margin: 0, cursor: "pointer" }}>
+                    <input type="checkbox" checked={onlyUnpaid} onChange={(e) => setOnlyUnpaid(e.target.checked)} style={{ width: "auto" }} />
+                    Not Paid Only
+                  </label>
+                </div>
+              </div>
+
+              <div style={{ overflowX: "auto" }}>
+                <table>
+                  <thead><tr><th>Date</th><th>Staff</th><th>Food</th><th>Qty</th><th>Total</th><th>Method</th><th>Status</th><th>Edit / Delete</th></tr></thead>
+                  <tbody>
+                    {filteredLogs.map((l) => (
+                      <tr key={l.id}>
+                        <td>{l.date}</td>
+                        <td><strong>{l.staff_name}</strong></td>
+                        <td>{l.food_name}</td>
+                        <td>{l.quantity}</td>
+                        <td>{l.total_amount}/=</td>
+                        <td>{l.payment_method}</td>
+                        <td>
+                          <button type="button" disabled={isBusy} onClick={() => togglePaidStatus(l)} style={{ padding: "4px 10px", border: "none", borderRadius: "999px", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer", background: l.is_paid ? "#dcfce7" : "#fee2e2", color: l.is_paid ? "#166534" : "#991b1b" }}>
+                            {l.is_paid ? "Paid" : "Not Paid"}
+                          </button>
+                        </td>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          <button type="button" className="edit-btn" disabled={isBusy} onClick={() => startEditMeal(l)}>Edit</button>
+                          <button type="button" className="del-btn" disabled={isBusy} onClick={() => deleteMealLog(l.id)}>Delete</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === "summary" && (
+          <>
+            <div className="card">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "14px" }}>
+                <h3 style={{ margin: 0 }}>Staff Monthly Totals</h3>
+                <div>
+                  <label>Select Month</label>
+                  <input type="month" value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)} />
+                </div>
+              </div>
+
+              <div className="grid" style={{ marginBottom: "16px" }}>
+                <div style={{ background: "rgba(255,255,255,0.7)", padding: "12px", borderRadius: "8px" }}>
+                  <small>Month Cumulative</small>
+                  <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "#14532d" }}>{monthCumulativeTotal}/=</div>
+                </div>
+                <div style={{ background: "rgba(255,255,255,0.7)", padding: "12px", borderRadius: "8px" }}>
+                  <small>Total Paid</small>
+                  <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "#15803d" }}>{monthPaidTotal}/=</div>
+                </div>
+                <div style={{ background: "rgba(255,255,255,0.7)", padding: "12px", borderRadius: "8px" }}>
+                  <small>Total Not Paid</small>
+                  <div style={{ fontSize: "1.3rem", fontWeight: 800, color: "#b91c1c" }}>{monthUnpaidTotal}/=</div>
+                </div>
+              </div>
+
+              <div style={{ overflowX: "auto" }}>
+                <table>
+                  <thead><tr><th>Staff Member</th><th>Items</th><th>Paid</th><th>Not Paid</th><th>Staff Total</th></tr></thead>
+                  <tbody>
+                    {staffSummaryRows.length === 0 ? (
+                      <tr><td colSpan="5">No meals recorded for {selectedMonth}.</td></tr>
+                    ) : (
+                      staffSummaryRows.map((row) => (
+                        <tr key={row.name}>
+                          <td><strong>{row.name}</strong></td>
+                          <td>{row.qty}</td>
+                          <td style={{ color: "#15803d", fontWeight: 700 }}>{row.paid}/=</td>
+                          <td style={{ color: "#b91c1c", fontWeight: 700 }}>{row.unpaid}/=</td>
+                          <td><strong>{row.total}/=</strong></td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="card">
+              <h3>Cumulative Summary by Month</h3>
+              <div style={{ overflowX: "auto" }}>
+                <table>
+                  <thead><tr><th>Month</th><th>Total Items</th><th>Total Paid</th><th>Total Not Paid</th><th>Monthly Cumulative</th></tr></thead>
+                  <tbody>
+                    {monthlyHistoryRows.map((m) => (
+                      <tr key={m.month}>
+                        <td><strong>{m.month}</strong></td>
+                        <td>{m.items}</td>
+                        <td style={{ color: "#15803d", fontWeight: 700 }}>{m.paid}/=</td>
+                        <td style={{ color: "#b91c1c", fontWeight: 700 }}>{m.unpaid}/=</td>
+                        <td><strong>{m.cumulative}/=</strong></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+
+        {tab === "staff" && (
+          <div className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3>{editingStaffId ? "Edit Staff Member" : "Draft Staff Roster"}</h3>
+              {editingStaffId && <button type="button" className="secondary" disabled={isBusy} onClick={() => { setEditingStaffId(null); setNewStaffName(""); setNewStaffRole("Staff"); }}>Cancel</button>}
+            </div>
+            <form onSubmit={handleSaveStaff} className="grid">
+              <div><label>Staff Name</label><input type="text" placeholder="e.g. John Kamau" value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} required /></div>
+              <div><label>Role</label><input type="text" value={newStaffRole} onChange={(e) => setNewStaffRole(e.target.value)} /></div>
+              <div style={{ display: "flex", alignItems: "flex-end" }}>
+                <button type="submit" className="primary" style={{ marginTop: 0 }} disabled={isBusy}>
+                  {isBusy ? "Loading..." : (editingStaffId ? "Update Staff" : "+ Add Staff")}
+                </button>
+              </div>
+            </form>
+            <table style={{ marginTop: "14px" }}>
+              <thead><tr><th>Name</th><th>Role</th><th>Edit / Delete</th></tr></thead>
+              <tbody>
+                {staffList.map((s) => (
+                  <tr key={s.id}>
+                    <td><strong>{s.name}</strong></td>
+                    <td>{s.role}</td>
+                    <td>
+                      <button type="button" className="edit-btn" disabled={isBusy} onClick={() => startEditStaff(s)}>Edit</button>
+                      <button type="button" className="del-btn" disabled={isBusy} onClick={() => deleteStaff(s.id)}>Delete</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {tab === "menu" && (
+          <div className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3>{editingFoodId ? "Edit Menu Item" : "Food Menu & Rates"}</h3>
+              {editingFoodId ? (
+                <button type="button" className="secondary" disabled={isBusy} onClick={() => { setEditingFoodId(null); setNewFoodName(""); setNewFoodPrice(""); }}>Cancel</button>
+              ) : (
+                menuList.length === 0 && <button className="secondary" disabled={isBusy} onClick={seedDefaultMenu}>{isBusy ? "Loading..." : "Load Mandazi / Samosa / Chapati"}</button>
+              )}
+            </div>
+            <form onSubmit={handleSaveFood} className="grid">
+              <div><label>Food Name</label><input type="text" value={newFoodName} onChange={(e) => setNewFoodName(e.target.value)} required /></div>
+              <div><label>Price (KES)</label><input type="number" value={newFoodPrice} onChange={(e) => setNewFoodPrice(e.target.value)} required /></div>
+              <div style={{ display: "flex", alignItems: "flex-end" }}>
+                <button type="submit" className="primary" style={{ marginTop: 0 }} disabled={isBusy}>
+                  {isBusy ? "Loading..." : (editingFoodId ? "Update Item" : "+ Add Item")}
+                </button>
+              </div>
+            </form>
+            <table style={{ marginTop: "14px" }}>
+              <thead><tr><th>Food Item</th><th>Rate</th><th>Edit / Delete</th></tr></thead>
+              <tbody>
+                {menuList.map((m) => (
+                  <tr key={m.id}>
+                    <td><strong>{m.name}</strong></td>
+                    <td>{m.price}/=</td>
+                    <td>
+                      <button type="button" className="edit-btn" disabled={isBusy} onClick={() => startEditFood(m)}>Edit</button>
+                      <button type="button" className="del-btn" disabled={isBusy} onClick={() => deleteFood(m.id)}>Delete</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
