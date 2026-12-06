@@ -120,7 +120,7 @@ export default function App() {
     } catch (err) {
       if (err.response?.data?.needs_verification) {
         setEmail(err.response.data.email);
-        switchAuthMode("verify");
+        setAuthMode("login");
         setAuthError("Please enter the verification code sent to your email.");
       } else {
         setAuthError(err.response?.data?.error || "Invalid login credentials.");
@@ -138,7 +138,7 @@ export default function App() {
       });
       setAuthMsg(res.data.message);
       setPassword("");
-      setAuthMode("verify");
+      setAuthMode("login");
     } catch (err) {
       setAuthError(err.response?.data?.error || "Registration failed.");
     }
