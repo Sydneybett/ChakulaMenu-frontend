@@ -12,7 +12,7 @@ function applyCompanyFooter(doc) {
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
     doc.text(
-      `Powered by Sydney Digital Solutions | Tel: 0759766212   (Page ${i} of ${pageCount})`,
+      `Designed by Sydney Digital Solutions DSL | Tel: 0759766212   (Page ${i} of ${pageCount})`,
       pageWidth / 2,
       pageHeight - 8,
       { align: "center" }

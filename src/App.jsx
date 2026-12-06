@@ -263,15 +263,10 @@ export default function App() {
             <img src="/login-logo.png" alt="ChakulaMenu Logo" style={{ width: "82px", height: "82px", objectFit: "cover", borderRadius: "50%", border: "3px solid white" }} />
             <div><h1>ChakulaMenu</h1><small>Seller & Cashier Portal</small></div>
           </header>
-              <div data-brand="sds" style={{ marginTop: "14px", padding: "10px 12px", borderRadius: "10px", background: "#dcfce7", border: "2px solid #15803d", textAlign: "center", color: "#052e16", fontSize: "0.92rem", lineHeight: "1.4" }}>
-              <div style={{ fontWeight: 800, fontSize: "0.98rem" }}>Sydney Digital Solutions</div>
-              <div style={{ fontWeight: 700 }}>Tel: <a href="tel:0759766212" style={{ color: "#14532d", fontWeight: 900, textDecoration: "underline" }}>0759766212</a></div>
-            </div>
 
           {authMode === "login" && (
             <form className="card" onSubmit={handleLogin}>
               <h3>Seller Login</h3>
-              <p style={{ margin: "-6px 0 12px", textAlign: "center", color: "#15803d", fontWeight: 700, fontSize: "0.85rem" }}>Sydney Digital Solutions &bull; 0759766212</p>
               {authMsg && <div style={{ background: "#dcfce7", color: "#166534", padding: "10px", borderRadius: "8px", marginBottom: "10px", fontWeight: 700, textAlign: "center" }}>{authMsg}</div>}
               {authError && <p style={{ color: "#dc2626", fontSize: "0.85rem", fontWeight: 600 }}>{authError}</p>}
               <div style={{ marginBottom: "12px" }}><label>Email or Username</label><input type="text" value={loginId} onChange={(e) => setLoginId(e.target.value)} placeholder="seller@hotel.com" required /></div>
@@ -283,9 +278,11 @@ export default function App() {
               <p style={{ textAlign: "center", marginTop: "14px", fontSize: "0.9rem", fontWeight: 600 }}>
                 New seller? <button type="button" disabled={isBusy} onClick={() => switchAuthMode("register")} style={{ background: "none", border: "none", color: "#14532d", fontWeight: 800, cursor: "pointer" }}>Create Seller Account</button>
               </p>
-                          <div data-brand="sds" style={{ marginTop: "14px", padding: "10px 12px", borderRadius: "10px", background: "#dcfce7", border: "2px solid #15803d", textAlign: "center", color: "#052e16", fontSize: "0.92rem", lineHeight: "1.4" }}>
-              <div style={{ fontWeight: 800, fontSize: "0.98rem" }}>Sydney Digital Solutions</div>
-              <div style={{ fontWeight: 700 }}>Tel: <a href="tel:0759766212" style={{ color: "#14532d", fontWeight: 900, textDecoration: "underline" }}>0759766212</a></div>
+                          <div data-brand="sds" style={{ marginTop: "16px", paddingTop: "12px", borderTop: "1.5px solid #cbd5e1", textAlign: "center", color: "#0f172a", fontSize: "0.88rem", lineHeight: "1.5" }}>
+              <div style={{ fontWeight: 800, color: "#14532d" }}>Designed by Sydney Digital Solutions DSL</div>
+              <div style={{ fontWeight: 700 }}>
+                Tel: <a href="tel:0759766212" style={{ color: "#15803d", fontWeight: 900, textDecoration: "underline" }}>0759766212</a>
+              </div>
             </div>
             </form>
           )}
