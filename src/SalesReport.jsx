@@ -1,3 +1,4 @@
+import { savePdf } from "./savePdf";
 import { useMemo, useState } from "react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -69,7 +70,7 @@ export default function SalesReport({ logs, staffList, menuList, sellerUser }) {
     return Object.values(counts).sort((a, b) => b.total - a.total).slice(0, 5);
   }, [filteredLogs, menuMap]);
 
-  const exportReportPDF = () => {
+  const exportReportPDF = async () => {
     const doc = new jsPDF();
     doc.setFontSize(16);
     doc.text("ChakulaMenu - Sales & M-Pesa Analytics Report", 14, 18);
@@ -105,7 +106,7 @@ export default function SalesReport({ logs, staffList, menuList, sellerUser }) {
       body: rows,
     });
 
-    doc.save(`ChakulaMenu_Report_${startDate}_to_${endDate}.pdf`);
+    await savePdf(doc, `ChakulaMenu_Report_${startDate}_to_${endDate}.pdf`);
   };
 
   const cardStyle = {

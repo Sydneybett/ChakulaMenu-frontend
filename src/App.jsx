@@ -1,3 +1,4 @@
+import { savePdf } from "./savePdf";
 import SalesReport from "./SalesReport";
 import AdminPanel from "./AdminPanel";
 import { useEffect, useState } from "react";
@@ -541,7 +542,7 @@ export default function App() {
         body: monthLogs.map((l) => [l.date, l.staff_name, l.food_name, l.quantity, `${l.total_amount}/=`, l.payment_method, l.is_paid ? "PAID" : "NOT PAID"]),
       });
 
-      doc.save(`ChakulaMenu_${selectedMonth}.pdf`);
+      await savePdf(doc, `ChakulaMenu_${selectedMonth}.pdf`);
       notify("PDF downloaded!");
     } finally {
       setManualLoading(false);
