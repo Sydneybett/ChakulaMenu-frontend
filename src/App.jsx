@@ -1,3 +1,4 @@
+import SalesReport from "./SalesReport";
 import AdminPanel from "./AdminPanel";
 import { useEffect, useState } from "react";
 import axios from "axios";
@@ -571,10 +572,13 @@ export default function App() {
           <button disabled={isBusy} className={tab === "summary" ? "active" : ""} onClick={() => setTab("summary")}>Totals</button>
           <button disabled={isBusy} className={tab === "staff" ? "active" : ""} onClick={() => setTab("staff")}>Staff ({staffList.length})</button>
           <button disabled={isBusy} className={tab === "menu" ? "active" : ""} onClick={() => setTab("menu")}>Menu ({menuList.length})</button>
+          <button disabled={isBusy} className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>Reports</button>
           {isStaff && <button disabled={isBusy} className={tab === "admin" ? "active" : ""} onClick={() => setTab("admin")}>Approve Sellers</button>}
         </div>
 
         {isStaff && tab === "admin" && <AdminPanel apiUrl={API_URL} authHeaders={authHeaders} notify={notify} />}
+
+        {tab === "reports" && <SalesReport logs={logs} staffList={staffList} menuList={menuList} sellerUser={sellerUser} />}
 
         {tab === "log" && (
           <>
