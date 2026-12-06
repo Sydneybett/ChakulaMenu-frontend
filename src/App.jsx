@@ -263,11 +263,6 @@ export default function App() {
             <img src="/login-logo.png" alt="ChakulaMenu Logo" style={{ width: "82px", height: "82px", objectFit: "cover", borderRadius: "50%", border: "3px solid white" }} />
             <div><h1>ChakulaMenu</h1><small>Seller & Cashier Portal</small></div>
           </header>
-        <div data-brand="sds" style={{ margin: "12px auto", padding: "10px 14px", borderRadius: "10px", background: "#dcfce7", border: "2px solid #15803d", textAlign: "center", color: "#052e16", fontSize: "0.92rem", lineHeight: "1.45" }}>
-        <div style={{ fontWeight: 800, fontSize: "0.98rem" }}>Sydney Digital Solutions</div>
-        <div style={{ fontWeight: 700 }}>Tel: <a href="tel:0759766212" style={{ color: "#14532d", fontWeight: 900, textDecoration: "underline" }}>0759766212</a></div>
-      </div>
-
 
           {authMode === "login" && (
             <form className="card" onSubmit={handleLogin}>
@@ -327,17 +322,18 @@ export default function App() {
               <h3>Reset Password</h3>
               {authMsg && <p style={{ color: "#15803d", fontSize: "0.85rem" }}>{authMsg}</p>}
               {authError && <p style={{ color: "#dc2626", fontSize: "0.85rem" }}>{authError}</p>}
-              <div style={{ marginBottom: "12px" }}><label>6-Digit Email Code</label><input type="text" maxLength="6" value={otpCode} onChange={(e) => setOtpCode(e.target.value)}
-        <div data-brand="sds" style={{ margin: "12px auto", padding: "10px 14px", borderRadius: "10px", background: "#dcfce7", border: "2px solid #15803d", textAlign: "center", color: "#052e16", fontSize: "0.92rem", lineHeight: "1.45" }}>
-        <div style={{ fontWeight: 800, fontSize: "0.98rem" }}>Sydney Digital Solutions</div>
-        <div style={{ fontWeight: 700 }}>Tel: <a href="tel:0759766212" style={{ color: "#14532d", fontWeight: 900, textDecoration: "underline" }}>0759766212</a></div>
-      </div>
- required /></div>
+              <div style={{ marginBottom: "12px" }}><label>6-Digit Email Code</label><input type="text" maxLength="6" value={otpCode} onChange={(e) => setOtpCode(e.target.value)} required /></div>
               {passwordInput("New Password", "Enter new password")}
               <button type="submit" className="primary" disabled={isBusy}>{isBusy ? "Loading..." : "Save New Password"}</button>
             </form>
           )}
         </div>
+        <footer style={{ textAlign: "center", padding: "18px 12px", color: "#64748b", fontSize: "0.82rem" }}>
+        Powered by <strong>Sydney Digital Solutions</strong> &bull; Tel:{" "}
+        <a href="tel:0759766212" style={{ color: "#15803d", fontWeight: 600, textDecoration: "none" }}>
+          0759766212
+        </a>
+      </footer>
       </div>
     );
   }
