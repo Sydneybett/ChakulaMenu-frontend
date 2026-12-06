@@ -328,6 +328,12 @@ export default function App() {
             </form>
           )}
         </div>
+        <footer style={{ textAlign: "center", padding: "18px 12px", color: "#64748b", fontSize: "0.82rem" }}>
+        Powered by <strong>Sydney Digital Solutions</strong> &bull; Tel:{" "}
+        <a href="tel:0759766212" style={{ color: "#15803d", fontWeight: 600, textDecoration: "none" }}>
+          0759766212
+        </a>
+      </footer>
       </div>
     );
   }

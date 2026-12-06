@@ -2,7 +2,25 @@ import { Capacitor } from "@capacitor/core";
 import { Filesystem, Directory } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 
+function applyCompanyFooter(doc) {
+  const pageCount = doc.internal.getNumberOfPages();
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  for (let i = 1; i <= pageCount; i++) {
+    doc.setPage(i);
+    doc.text(
+      `Powered by Sydney Digital Solutions | Tel: 0759766212   (Page ${i} of ${pageCount})`,
+      pageWidth / 2,
+      pageHeight - 8,
+      { align: "center" }
+    );
+  }
+}
+
 export async function savePdf(doc, filename) {
+  applyCompanyFooter(doc);
   if (!Capacitor.isNativePlatform()) {
     doc.save(filename);
     return;
@@ -17,7 +35,7 @@ export async function savePdf(doc, filename) {
     });
     await Share.share({
       title: filename,
-      text: "ChakulaMenu PDF Report",
+      text: "ChakulaMenu Report - Sydney Digital Solutions (0759766212)",
       url: saved.uri,
       dialogTitle: "Open or Save PDF",
     });
