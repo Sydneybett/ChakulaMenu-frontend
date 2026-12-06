@@ -1,5 +1,6 @@
 import { Capacitor } from "@capacitor/core";
 import { Filesystem, Directory } from "@capacitor/filesystem";
+import { FileOpener } from "@capacitor-community/file-opener";
 import { Share } from "@capacitor/share";
 
 function applyCompanyFooter(doc) {
@@ -33,12 +34,20 @@ export async function savePdf(doc, filename) {
       data: base64Data,
       directory: Directory.Cache,
     });
-    await Share.share({
-      title: filename,
-      text: "ChakulaMenu Report - Sydney Digital Solutions (0759766212)",
-      url: saved.uri,
-      dialogTitle: "Open or Save PDF",
-    });
+    try {
+      await FileOpener.open({
+        filePath: saved.uri,
+        contentType: "application/pdf",
+        openWithDefault: false,
+      });
+    } catch (_openErr) {
+      await Share.share({
+        title: filename,
+        text: "ChakulaMenu Report - Sydney Digital Solutions (0759766212)",
+        url: saved.uri,
+        dialogTitle: "Open or Share PDF",
+      });
+    }
   } catch (err) {
     alert("Could not open PDF: " + (err?.message || err));
   }
