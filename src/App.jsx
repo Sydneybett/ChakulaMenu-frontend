@@ -702,7 +702,7 @@ export default function App() {
 
               <div style={{ overflowX: "auto" }}>
                 <table>
-                  <thead><tr><th>Staff Member</th><th>Items</th><th>Paid</th><th>Not Paid</th><th>Staff Total</th><th>Status</th></tr></thead>
+                  <thead><tr><th>Staff Member</th><th>Items</th><th>Paid</th><th>Balance</th><th>Staff Total</th><th>Cleared</th></tr></thead>
                   <tbody>
                     {staffSummaryRows.length === 0 ? (
                       <tr><td colSpan="6">No meals recorded for {selectedMonth}.</td></tr>
@@ -715,21 +715,31 @@ export default function App() {
                           <td style={{ color: "#b91c1c", fontWeight: 700 }}>{row.unpaid}/=</td>
                           <td><strong>{row.total}/=</strong></td>
                           <td>
-                            {row.unpaid > 0 ? (
-                              <button
-                                type="button"
-                                className="primary"
-                                style={{ padding: "4px 10px", fontSize: "0.8rem", marginTop: 0 }}
-                                disabled={isBusy}
-                                onClick={() => markStaffMonthPaid(row.name)}
-                              >
-                                Mark Cleared ({row.unpaid}/=)
-                              </button>
-                            ) : (
-                              <span style={{ color: "#15803d", fontWeight: 800, fontSize: "0.85rem" }}>
-                                Cleared ✓
-                              </span>
-                            )}
+                            <label
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "6px",
+                                padding: "4px 10px",
+                                borderRadius: "6px",
+                                border: row.unpaid === 0 ? "1.5px solid #15803d" : "1.5px solid #cbd5e1",
+                                background: row.unpaid === 0 ? "#dcfce7" : "#f8fafc",
+                                color: row.unpaid === 0 ? "#15803d" : "#0f172a",
+                                fontWeight: 700,
+                                fontSize: "0.82rem",
+                                cursor: row.unpaid > 0 ? "pointer" : "default",
+                                margin: 0,
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={row.unpaid === 0}
+                                disabled={isBusy || row.unpaid === 0}
+                                onChange={() => markStaffMonthPaid(row.name)}
+                                style={{ width: "16px", height: "16px", accentColor: "#15803d", cursor: row.unpaid > 0 ? "pointer" : "default" }}
+                              />
+                              <span>{row.unpaid === 0 ? "Cleared" : `Clear (${row.unpaid}/=)`}</span>
+                            </label>
                           </td>
                         </tr>
                       ))
