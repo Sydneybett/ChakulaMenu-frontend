@@ -343,10 +343,15 @@ export default function App() {
   const currentRate = currentFood ? Number(currentFood.price) : 0;
   const totalAmount = currentRate * Number(quantity || 0);
 
-  const filteredLogs = logs.filter((l) => {
-    const matchesText = l.staff_name.toLowerCase().includes(searchTerm.toLowerCase()) || l.food_name.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesPaid = onlyUnpaid ? !l.is_paid : true;
-    return matchesText && matchesPaid;
+  const unclearedLogs = logs.filter((l) => getLogBalance(l) > 0);
+  const clearedLogs = logs.filter((l) => getLogBalance(l) === 0);
+
+  const filteredLogs = unclearedLogs.filter((l) => {
+    return l.staff_name.toLowerCase().includes(searchTerm.toLowerCase()) || l.food_name.toLowerCase().includes(searchTerm.toLowerCase());
+  });
+
+  const filteredClearedLogs = clearedLogs.filter((l) => {
+    return l.staff_name.toLowerCase().includes(searchTerm.toLowerCase()) || l.food_name.toLowerCase().includes(searchTerm.toLowerCase());
   });
 
   const getLogPaid = (l) => {
@@ -884,7 +889,7 @@ export default function App() {
         <div className="tabs">
           <button disabled={isBusy} className={tab === "log" ? "active" : ""} onClick={() => setTab("log")}>Record Meal</button>
           <button disabled={isBusy} className={tab === "summary" ? "active" : ""} onClick={() => setTab("summary")}>Totals ({activeStaffRows.length})</button>
-          <button disabled={isBusy} className={tab === "cleared" ? "active" : ""} onClick={() => setTab("cleared")}>Cleared Sheets ({allClearedClients.length})</button>
+          <button disabled={isBusy} className={tab === "cleared" ? "active" : ""} onClick={() => setTab("cleared")}>Cleared Sheets ({clearedLogs.length})</button>
           <button disabled={isBusy} className={tab === "staff" ? "active" : ""} onClick={() => setTab("staff")}>Staff ({staffList.length})</button>
           <button disabled={isBusy} className={tab === "menu" ? "active" : ""} onClick={() => setTab("menu")}>Menu ({menuList.length})</button>
           <button disabled={isBusy} className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>Reports</button>
@@ -927,7 +932,7 @@ export default function App() {
                 </thead>
                 <tbody>
                   {allClearedClients.filter((r) => r.name.toLowerCase().includes(searchTerm.toLowerCase())).length === 0 ? (
-                    <tr><td colSpan="8">No cleared client sheets yet. Once a client pays their full balance in Totals, they move here automatically.</td></tr>
+                    <tr><td colSpan="8">No fully cleared client sheets yet. Individual cleared meal logs are listed below.</td></tr>
                   ) : (
                     renderStaffAuditRows(
                       allClearedClients.filter((r) => r.name.toLowerCase().includes(searchTerm.toLowerCase()))
@@ -935,6 +940,59 @@ export default function App() {
                   )}
                 </tbody>
               </table>
+            </div>
+
+            <div style={{ marginTop: "22px", paddingTop: "16px", borderTop: "1.5px solid #e2e8f0" }}>
+              <h4 style={{ margin: "0 0 10px 0", color: "#14532d" }}>All Cleared Meal Logs ({filteredClearedLogs.length})</h4>
+              <div style={{ overflowX: "auto" }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Meal Date</th>
+                      <th>Staff</th>
+                      <th>Food</th>
+                      <th>Qty</th>
+                      <th>Total</th>
+                      <th>Paid</th>
+                      <th>Method</th>
+                      <th>Date Paid &amp; Audit Details</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredClearedLogs.length === 0 ? (
+                      <tr><td colSpan="9">No cleared meal records yet.</td></tr>
+                    ) : (
+                      filteredClearedLogs.map((l) => (
+                        <tr key={l.id}>
+                          <td>{l.date}</td>
+                          <td><strong>{l.staff_name}</strong></td>
+                          <td>{l.food_name}</td>
+                          <td>{l.quantity}</td>
+                          <td><strong>{l.total_amount}/=</strong></td>
+                          <td style={{ color: "#15803d", fontWeight: 700 }}>{getLogPaid(l)}/=</td>
+                          <td>{l.payment_method}</td>
+                          <td style={{ fontSize: "0.75rem", whiteSpace: "pre-line", color: "#334155", minWidth: "180px" }}>
+                            <div><strong>Recorded:</strong> {l.seller_name || "Cashier"} ({new Date(l.created_at).toLocaleString()})</div>
+                            {l.paid_at && <div style={{ color: "#15803d" }}><strong>Date Paid:</strong> {new Date(l.paid_at).toLocaleString()}</div>}
+                            {l.audit_notes && <div style={{ color: "#0f172a", marginTop: "2px" }}>{l.audit_notes}</div>}
+                          </td>
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => togglePaidStatus(l)}
+                              style={{ padding: "4px 8px", fontSize: "0.75rem", background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
+                            >
+                              Undo Clear
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
@@ -971,14 +1029,11 @@ export default function App() {
 
             <div className="card">
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
-                <h3 style={{ margin: 0 }}>Recorded Meals ({filteredLogs.length})</h3>
-                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                  <input type="text" placeholder="Search staff or food..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ width: "170px", padding: "6px 10px", fontSize: "0.85rem" }} />
-                  <label style={{ display: "flex", alignItems: "center", gap: "4px", margin: 0, cursor: "pointer" }}>
-                    <input type="checkbox" checked={onlyUnpaid} onChange={(e) => setOnlyUnpaid(e.target.checked)} style={{ width: "auto" }} />
-                    Not Paid Only
-                  </label>
+                <div>
+                  <h3 style={{ margin: 0 }}>Uncleared Meals ({filteredLogs.length})</h3>
+                  <small style={{ color: "#64748b" }}>Only pending/unpaid meals appear here — cleared items move to Cleared Sheets</small>
                 </div>
+                <input type="text" placeholder="Search staff or food..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ width: "190px", padding: "6px 10px", fontSize: "0.85rem" }} />
               </div>
 
               <div style={{ overflowX: "auto" }}>
