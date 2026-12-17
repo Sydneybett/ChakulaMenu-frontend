@@ -360,10 +360,35 @@ export default function App() {
 
   const monthLogs = logs.filter((l) => l.date.startsWith(selectedMonth));
   const staffTotalsMap = {};
-  monthLogs.forEach((l) => {
-    if (!staffTotalsMap[l.staff_name]) {
-      staffTotalsMap[l.staff_name] = { name: l.staff_name, qty: 0, paid: 0, unpaid: 0, total: 0, entries: [] };
+  const ensureStaffEntry = (name) => {
+    if (!staffTotalsMap[name]) {
+      staffTotalsMap[name] = {
+        name,
+        qty: 0,
+        paid: 0,
+        unpaid: 0,
+        total: 0,
+        priorUnpaid: 0,
+        allTimeUnpaid: 0,
+        entries: [],
+      };
     }
+  };
+
+  logs.forEach((l) => {
+    const balAmt = getLogBalance(l);
+    if (l.date.startsWith(selectedMonth) || balAmt > 0) {
+      ensureStaffEntry(l.staff_name);
+      staffTotalsMap[l.staff_name].allTimeUnpaid += balAmt;
+      if (!l.date.startsWith(selectedMonth)) {
+        staffTotalsMap[l.staff_name].priorUnpaid += balAmt;
+        staffTotalsMap[l.staff_name].entries.push(l);
+      }
+    }
+  });
+
+  monthLogs.forEach((l) => {
+    ensureStaffEntry(l.staff_name);
     const amt = Number(l.total_amount);
     const paidAmt = getLogPaid(l);
     const balAmt = getLogBalance(l);
@@ -463,7 +488,7 @@ export default function App() {
       return alert(`Please enter a valid amount between 1 and ${totalUnpaid}.`);
     }
 
-    const unpaidLogs = monthLogs
+    const unpaidLogs = logs
       .filter((l) => l.staff_name === staffName && getLogBalance(l) > 0)
       .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
 
@@ -798,10 +823,10 @@ export default function App() {
 
               <div style={{ overflowX: "auto" }}>
                 <table>
-                  <thead><tr><th>Staff Member</th><th>Items</th><th>Total Debt</th><th>Paid</th><th>Balance</th><th>Cleared</th><th>Audit</th></tr></thead>
+                  <thead><tr><th>Staff Member</th><th>Month Items</th><th>Month Total</th><th>Month Paid</th><th>Prior Balance</th><th>Total Balance Due</th><th>Cleared</th><th>Audit</th></tr></thead>
                   <tbody>
                     {staffSummaryRows.length === 0 ? (
-                      <tr><td colSpan="7">No meals recorded for {selectedMonth}.</td></tr>
+                      <tr><td colSpan="8">No meals recorded for {selectedMonth}.</td></tr>
                     ) : (
                       staffSummaryRows.map((row) => {
                         const isExpanded = expandedAuditStaff !== row.name;
@@ -812,7 +837,8 @@ export default function App() {
                               <td>{row.qty}</td>
                               <td><strong>{row.total}/=</strong></td>
                               <td style={{ color: "#15803d", fontWeight: 700 }}>{row.paid}/=</td>
-                              <td style={{ color: row.unpaid > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{row.unpaid}/=</td>
+                              <td style={{ color: row.priorUnpaid > 0 ? "#b45309" : "#64748b", fontWeight: 700 }}>{row.priorUnpaid}/=</td>
+                              <td style={{ color: row.allTimeUnpaid > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{row.allTimeUnpaid}/=</td>
                               <td>
                                 <label
                                   style={{
@@ -821,23 +847,23 @@ export default function App() {
                                     gap: "6px",
                                     padding: "4px 10px",
                                     borderRadius: "6px",
-                                    border: row.unpaid === 0 ? "1.5px solid #15803d" : "1.5px solid #cbd5e1",
-                                    background: row.unpaid === 0 ? "#dcfce7" : "#f8fafc",
-                                    color: row.unpaid === 0 ? "#15803d" : "#0f172a",
+                                    border: row.allTimeUnpaid === 0 ? "1.5px solid #15803d" : "1.5px solid #cbd5e1",
+                                    background: row.allTimeUnpaid === 0 ? "#dcfce7" : "#f8fafc",
+                                    color: row.allTimeUnpaid === 0 ? "#15803d" : "#0f172a",
                                     fontWeight: 700,
                                     fontSize: "0.82rem",
-                                    cursor: row.unpaid > 0 ? "pointer" : "default",
+                                    cursor: row.allTimeUnpaid > 0 ? "pointer" : "default",
                                     margin: 0,
                                   }}
                                 >
                                   <input
                                     type="checkbox"
-                                    checked={row.unpaid === 0}
-                                    disabled={isBusy || row.unpaid === 0}
-                                    onChange={() => recordStaffPayment(row.name, row.unpaid)}
-                                    style={{ width: "16px", height: "16px", accentColor: "#15803d", cursor: row.unpaid > 0 ? "pointer" : "default" }}
+                                    checked={row.allTimeUnpaid === 0}
+                                    disabled={isBusy || row.allTimeUnpaid === 0}
+                                    onChange={() => recordStaffPayment(row.name, row.allTimeUnpaid)}
+                                    style={{ width: "16px", height: "16px", accentColor: "#15803d", cursor: row.allTimeUnpaid > 0 ? "pointer" : "default" }}
                                   />
-                                  <span>{row.unpaid === 0 ? "Cleared" : `Pay (${row.unpaid}/=)`}</span>
+                                  <span>{row.allTimeUnpaid === 0 ? "Cleared" : `Pay (${row.allTimeUnpaid}/=)`}</span>
                                 </label>
                               </td>
                               <td>
@@ -853,7 +879,7 @@ export default function App() {
                             </tr>
                             {isExpanded && (
                               <tr key={`${row.name}-audit`}>
-                                <td colSpan="7" style={{ background: "#f8fafc", padding: "10px" }}>
+                                <td colSpan="8" style={{ background: "#f8fafc", padding: "10px" }}>
                                   <div style={{ fontWeight: 800, marginBottom: "6px", color: "#0f172a", fontSize: "0.85rem" }}>
                                     Audit Breakdown for {row.name} ({selectedMonth}) — Total: {row.total}/= | Paid: {row.paid}/= | Balance: {row.unpaid}/=
                                   </div>
