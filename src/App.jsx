@@ -714,27 +714,55 @@ export default function App() {
 
               <div style={{ overflowX: "auto" }}>
                 <table>
-                  <thead><tr><th>Date</th><th>Staff</th><th>Food</th><th>Qty</th><th>Total</th><th>Method</th><th>Status</th><th>Edit / Delete</th></tr></thead>
+                  <thead>
+                    <tr>
+                      <th>Meal Date</th>
+                      <th>Staff</th>
+                      <th>Food</th>
+                      <th>Qty</th>
+                      <th>Total</th>
+                      <th>Paid</th>
+                      <th>Balance</th>
+                      <th>Method</th>
+                      <th>Status</th>
+                      <th>Date Paid &amp; Audit Details</th>
+                      <th>Edit / Delete</th>
+                    </tr>
+                  </thead>
                   <tbody>
-                    {filteredLogs.map((l) => (
-                      <tr key={l.id}>
-                        <td>{l.date}</td>
-                        <td><strong>{l.staff_name}</strong></td>
-                        <td>{l.food_name}</td>
-                        <td>{l.quantity}</td>
-                        <td>{l.total_amount}/=</td>
-                        <td>{l.payment_method}</td>
-                        <td>
-                          <button type="button" disabled={isBusy} onClick={() => togglePaidStatus(l)} style={{ padding: "4px 10px", border: "none", borderRadius: "999px", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer", background: l.is_paid ? "#dcfce7" : "#fee2e2", color: l.is_paid ? "#166534" : "#991b1b" }}>
-                            {l.is_paid ? "Paid" : "Not Paid"}
-                          </button>
-                        </td>
-                        <td style={{ whiteSpace: "nowrap" }}>
-                          <button type="button" className="edit-btn" disabled={isBusy} onClick={() => startEditMeal(l)}>Edit</button>
-                          <button type="button" className="del-btn" disabled={isBusy} onClick={() => deleteMealLog(l.id)}>Delete</button>
-                        </td>
-                      </tr>
-                    ))}
+                    {filteredLogs.map((l) => {
+                      const paidAmt = getLogPaid(l);
+                      const balAmt = getLogBalance(l);
+                      const statusLabel = l.is_paid ? "Cleared" : paidAmt > 0 ? "Partial" : "Not Paid";
+                      const statusBg = l.is_paid ? "#dcfce7" : paidAmt > 0 ? "#fef9c3" : "#fee2e2";
+                      const statusColor = l.is_paid ? "#166534" : paidAmt > 0 ? "#854d0e" : "#991b1b";
+                      return (
+                        <tr key={l.id}>
+                          <td>{l.date}</td>
+                          <td><strong>{l.staff_name}</strong></td>
+                          <td>{l.food_name}</td>
+                          <td>{l.quantity}</td>
+                          <td><strong>{l.total_amount}/=</strong></td>
+                          <td style={{ color: "#15803d", fontWeight: 700 }}>{paidAmt}/=</td>
+                          <td style={{ color: balAmt > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{balAmt}/=</td>
+                          <td>{l.payment_method}</td>
+                          <td>
+                            <button type="button" disabled={isBusy} onClick={() => togglePaidStatus(l)} style={{ padding: "4px 10px", border: "none", borderRadius: "999px", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer", background: statusBg, color: statusColor }}>
+                              {statusLabel}
+                            </button>
+                          </td>
+                          <td style={{ fontSize: "0.75rem", whiteSpace: "pre-line", color: "#334155", minWidth: "180px" }}>
+                            <div><strong>Recorded:</strong> {l.seller_name || "Cashier"} ({new Date(l.created_at).toLocaleString()})</div>
+                            {l.paid_at && <div style={{ color: "#15803d" }}><strong>Date Paid:</strong> {new Date(l.paid_at).toLocaleString()}</div>}
+                            {l.audit_notes && <div style={{ color: "#0f172a", marginTop: "2px" }}>{l.audit_notes}</div>}
+                          </td>
+                          <td style={{ whiteSpace: "nowrap" }}>
+                            <button type="button" className="edit-btn" disabled={isBusy} onClick={() => startEditMeal(l)}>Edit</button>
+                            <button type="button" className="del-btn" disabled={isBusy} onClick={() => deleteMealLog(l.id)}>Delete</button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -776,7 +804,7 @@ export default function App() {
                       <tr><td colSpan="7">No meals recorded for {selectedMonth}.</td></tr>
                     ) : (
                       staffSummaryRows.map((row) => {
-                        const isExpanded = expandedAuditStaff === row.name;
+                        const isExpanded = expandedAuditStaff !== row.name;
                         return (
                           <>
                             <tr key={row.name}>
@@ -817,7 +845,7 @@ export default function App() {
                                   type="button"
                                   className="secondary"
                                   style={{ padding: "4px 8px", fontSize: "0.78rem", marginTop: 0 }}
-                                  onClick={() => setExpandedAuditStaff(isExpanded ? null : row.name)}
+                                  onClick={() => setExpandedAuditStaff(isExpanded ? row.name : null)}
                                 >
                                   {isExpanded ? "Hide Audit" : `Audit (${row.entries.length})`}
                                 </button>
@@ -832,13 +860,13 @@ export default function App() {
                                   <table style={{ width: "100%", fontSize: "0.8rem", background: "#ffffff" }}>
                                     <thead>
                                       <tr>
-                                        <th>Date</th>
+                                        <th>Meal Date</th>
                                         <th>Food & Qty</th>
                                         <th>Total</th>
                                         <th>Paid</th>
                                         <th>Balance</th>
                                         <th>Method</th>
-                                        <th>Recorded By / Payment Audit Log</th>
+                                        <th>Date Paid &amp; Full Audit Trail</th>
                                       </tr>
                                     </thead>
                                     <tbody>
