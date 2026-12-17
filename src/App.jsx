@@ -683,7 +683,8 @@ export default function App() {
       String(totalUnpaid)
     );
     if (input === null) return;
-    const amountPaidNow = Number(input);
+    const cleaned = String(input).replace(/[^0-9.]/g, "");
+    const amountPaidNow = Number(cleaned);
     if (!Number.isFinite(amountPaidNow) || amountPaidNow <= 0 || amountPaidNow > totalUnpaid) {
       return alert(`Amount cannot exceed the total debt of ${totalUnpaid}/=. Enter any amount from 1 up to ${totalUnpaid}.`);
     }
