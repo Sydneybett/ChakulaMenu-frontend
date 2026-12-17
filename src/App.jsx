@@ -429,6 +429,21 @@ export default function App() {
     notify(log.is_paid ? "Marked Not Paid" : "Marked Paid");
   };
 
+  const markStaffMonthPaid = async (staffName) => {
+    if (isBusy) return;
+    const unpaidLogs = monthLogs.filter((l) => l.staff_name === staffName && !l.is_paid);
+    if (unpaidLogs.length === 0) return;
+    if (!window.confirm(`Mark all ${unpaidLogs.length} unpaid meal(s) for ${staffName} in ${selectedMonth} as PAID?`)) return;
+    const unpaidIds = new Set(unpaidLogs.map((l) => l.id));
+    const updated = logs.map((item) => (unpaidIds.has(item.id) ? { ...item, is_paid: true } : item));
+    setLogs(updated);
+    localStorage.setItem("cm_logs", JSON.stringify(updated));
+    await Promise.all(
+      unpaidLogs.map((l) => axios.patch(`${API_URL}/logs/${l.id}/`, { is_paid: true }, authHeaders))
+    );
+    notify(`${staffName}'s ${selectedMonth} balance cleared!`);
+  };
+
   const deleteMealLog = async (id) => {
     if (isBusy || !window.confirm("Delete this meal entry?")) return;
     const updated = logs.filter((item) => item.id !== id);
@@ -687,10 +702,10 @@ export default function App() {
 
               <div style={{ overflowX: "auto" }}>
                 <table>
-                  <thead><tr><th>Staff Member</th><th>Items</th><th>Paid</th><th>Not Paid</th><th>Staff Total</th></tr></thead>
+                  <thead><tr><th>Staff Member</th><th>Items</th><th>Paid</th><th>Not Paid</th><th>Staff Total</th><th>Status</th></tr></thead>
                   <tbody>
                     {staffSummaryRows.length === 0 ? (
-                      <tr><td colSpan="5">No meals recorded for {selectedMonth}.</td></tr>
+                      <tr><td colSpan="6">No meals recorded for {selectedMonth}.</td></tr>
                     ) : (
                       staffSummaryRows.map((row) => (
                         <tr key={row.name}>
@@ -699,6 +714,23 @@ export default function App() {
                           <td style={{ color: "#15803d", fontWeight: 700 }}>{row.paid}/=</td>
                           <td style={{ color: "#b91c1c", fontWeight: 700 }}>{row.unpaid}/=</td>
                           <td><strong>{row.total}/=</strong></td>
+                          <td>
+                            {row.unpaid > 0 ? (
+                              <button
+                                type="button"
+                                className="primary"
+                                style={{ padding: "4px 10px", fontSize: "0.8rem", marginTop: 0 }}
+                                disabled={isBusy}
+                                onClick={() => markStaffMonthPaid(row.name)}
+                              >
+                                Clear ({row.unpaid}/=)
+                              </button>
+                            ) : (
+                              <span style={{ color: "#15803d", fontWeight: 800, fontSize: "0.85rem" }}>
+                                Cleared ✓
+                              </span>
+                            )}
+                          </td>
                         </tr>
                       ))
                     )}
