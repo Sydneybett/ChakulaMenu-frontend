@@ -429,19 +429,61 @@ export default function App() {
     notify(log.is_paid ? "Marked Not Paid" : "Marked Paid");
   };
 
-  const markStaffMonthPaid = async (staffName) => {
-    if (isBusy) return;
-    const unpaidLogs = monthLogs.filter((l) => l.staff_name === staffName && !l.is_paid);
-    if (unpaidLogs.length === 0) return;
-    if (!window.confirm(`Mark all ${unpaidLogs.length} unpaid meal(s) for ${staffName} in ${selectedMonth} as PAID?`)) return;
-    const unpaidIds = new Set(unpaidLogs.map((l) => l.id));
-    const updated = logs.map((item) => (unpaidIds.has(item.id) ? { ...item, is_paid: true } : item));
-    setLogs(updated);
-    localStorage.setItem("cm_logs", JSON.stringify(updated));
-    await Promise.all(
-      unpaidLogs.map((l) => axios.patch(`${API_URL}/logs/${l.id}/`, { is_paid: true }, authHeaders))
+  const recordStaffPayment = async (staffName, totalUnpaid) => {
+    if (isBusy || totalUnpaid <= 0) return;
+    const input = window.prompt(
+      `${staffName} owes ${totalUnpaid}/=.\nEnter amount paid now (e.g. 50 for partial payment, or ${totalUnpaid} to clear all):`,
+      String(totalUnpaid)
     );
-    notify(`${staffName}'s ${selectedMonth} balance cleared!`);
+    if (input === null) return;
+    const amountPaid = Number(input);
+    if (!Number.isFinite(amountPaid) || amountPaid <= 0 || amountPaid > totalUnpaid) {
+      return alert(`Please enter a valid amount between 1 and ${totalUnpaid}.`);
+    }
+
+    const unpaidLogs = monthLogs
+      .filter((l) => l.staff_name === staffName && !l.is_paid)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+
+    let remaining = amountPaid;
+    for (const log of unpaidLogs) {
+      if (remaining <= 0) break;
+      const logAmt = Number(log.total_amount);
+      if (remaining >= logAmt) {
+        await axios.patch(`${API_URL}/logs/${log.id}/`, { is_paid: true }, authHeaders);
+        remaining -= logAmt;
+      } else {
+        const balanceLeft = logAmt - remaining;
+        await axios.patch(
+          `${API_URL}/logs/${log.id}/`,
+          { quantity: 1, rate: balanceLeft, total_amount: balanceLeft, is_paid: false },
+          authHeaders
+        );
+        await axios.post(
+          `${API_URL}/logs/`,
+          {
+            date: log.date,
+            staff: log.staff,
+            food_item: log.food_item,
+            quantity: 1,
+            rate: remaining,
+            total_amount: remaining,
+            payment_method: log.payment_method,
+            is_paid: true,
+          },
+          authHeaders
+        );
+        remaining = 0;
+      }
+    }
+
+    await fetchAllData();
+    const newBalance = totalUnpaid - amountPaid;
+    notify(
+      newBalance === 0
+        ? `${staffName}'s balance cleared!`
+        : `Recorded ${amountPaid}/= for ${staffName}. Remaining balance: ${newBalance}/=`
+    );
   };
 
   const deleteMealLog = async (id) => {
@@ -735,10 +777,10 @@ export default function App() {
                                 type="checkbox"
                                 checked={row.unpaid === 0}
                                 disabled={isBusy || row.unpaid === 0}
-                                onChange={() => markStaffMonthPaid(row.name)}
+                                onChange={() => recordStaffPayment(row.name, row.unpaid)}
                                 style={{ width: "16px", height: "16px", accentColor: "#15803d", cursor: row.unpaid > 0 ? "pointer" : "default" }}
                               />
-                              <span>{row.unpaid === 0 ? "Cleared" : `Clear (${row.unpaid}/=)`}</span>
+                              <span>{row.unpaid === 0 ? "Cleared" : `Pay / Clear (${row.unpaid}/=)`}</span>
                             </label>
                           </td>
                         </tr>
