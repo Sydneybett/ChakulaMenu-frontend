@@ -611,6 +611,39 @@ export default function App() {
     notify(`Removed ${amountToRemove}/= from ${staffName}'s paid total for audit tally.`);
   };
 
+  const reverseMealPayment = async (log) => {
+    if (isBusy) return;
+    const currentPaid = getLogPaid(log);
+    if (currentPaid <= 0) return;
+    const input = window.prompt(
+      `${log.staff_name} (${log.food_name} on ${log.date}) has ${currentPaid}/= recorded as PAID.\nEnter mistaken amount to remove (e.g. 50):`,
+      String(currentPaid)
+    );
+    if (input === null) return;
+    const amountToRemove = Number(input);
+    if (!Number.isFinite(amountToRemove) || amountToRemove <= 0 || amountToRemove > currentPaid) {
+      return alert(`Please enter a valid amount between 1 and ${currentPaid}.`);
+    }
+    const reason = window.prompt("Reason for correction (optional):", "Mistaken payment entry") || "Payment adjustment";
+    const newPaidTotal = currentPaid - amountToRemove;
+    const newBal = Number(log.total_amount) - newPaidTotal;
+    const stamp = new Date().toLocaleString();
+    const noteLine = `[${stamp}] Removed ${amountToRemove}/= (New Paid: ${newPaidTotal}/=, Bal: ${newBal}/=) by ${sellerUser} - ${reason}`;
+    const nextNotes = log.audit_notes ? `${log.audit_notes}\n${noteLine}` : noteLine;
+
+    await axios.patch(
+      `${API_URL}/logs/${log.id}/`,
+      {
+        amount_paid: newPaidTotal,
+        is_paid: newPaidTotal >= Number(log.total_amount) && Number(log.total_amount) > 0,
+        audit_notes: nextNotes,
+      },
+      authHeaders
+    );
+    await fetchAllData();
+    notify(`Removed ${amountToRemove}/= from ${log.staff_name}'s meal record.`);
+  };
+
   const deleteMealLog = async (id) => {
     if (isBusy || !window.confirm("Delete this meal entry?")) return;
     const updated = logs.filter((item) => item.id !== id);
@@ -756,31 +789,7 @@ export default function App() {
             <td><strong>{row.name}</strong></td>
             <td>{row.qty}</td>
             <td><strong>{row.total}/=</strong></td>
-            <td style={{ color: "#15803d", fontWeight: 700 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                <span>{row.paid}/=</span>
-                {row.allTimePaid > 0 && (
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => reverseStaffPayment(row.name, row.allTimePaid)}
-                    style={{
-                      padding: "2px 6px",
-                      fontSize: "0.72rem",
-                      background: "#fef2f2",
-                      color: "#b91c1c",
-                      border: "1px solid #fecaca",
-                      borderRadius: "4px",
-                      fontWeight: 700,
-                      cursor: "pointer",
-                    }}
-                    title="Remove or reduce mistaken paid amount"
-                  >
-                    - Remove
-                  </button>
-                )}
-              </div>
-            </td>
+            <td style={{ color: "#15803d", fontWeight: 700 }}>{row.paid}/=</td>
             <td style={{ color: row.priorUnpaid > 0 ? "#b45309" : "#64748b", fontWeight: 700 }}>{row.priorUnpaid}/=</td>
             <td style={{ color: row.allTimeUnpaid > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{row.allTimeUnpaid}/=</td>
             <td>
@@ -1068,7 +1077,31 @@ export default function App() {
                           <td>{l.food_name}</td>
                           <td>{l.quantity}</td>
                           <td><strong>{l.total_amount}/=</strong></td>
-                          <td style={{ color: "#15803d", fontWeight: 700 }}>{paidAmt}/=</td>
+                          <td style={{ color: "#15803d", fontWeight: 700 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                              <span>{paidAmt}/=</span>
+                              {paidAmt > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => reverseMealPayment(l)}
+                                  style={{
+                                    padding: "2px 6px",
+                                    fontSize: "0.72rem",
+                                    background: "#fef2f2",
+                                    color: "#b91c1c",
+                                    border: "1px solid #fecaca",
+                                    borderRadius: "4px",
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                  }}
+                                  title="Remove mistaken paid amount from this meal"
+                                >
+                                  - Remove
+                                </button>
+                              )}
+                            </div>
+                          </td>
                           <td style={{ color: balAmt > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{balAmt}/=</td>
                           <td>{l.payment_method}</td>
                           <td>
