@@ -32,6 +32,8 @@ export default function App() {
   const [isStaff, setIsStaff] = useState(() => localStorage.getItem("cm_is_staff") === "true");
   const [tab, setTab] = useState("log");
   const [toast, setToast] = useState("");
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const [syncQueue, setSyncQueue] = useState(() => JSON.parse(localStorage.getItem("cm_sync_queue") || "[]"));
   const [staffList, setStaffList] = useState(() => JSON.parse(localStorage.getItem("cm_staff") || "[]"));
   const [menuList, setMenuList] = useState(() => JSON.parse(localStorage.getItem("cm_menu") || "[]"));
   const [logs, setLogs] = useState(() => JSON.parse(localStorage.getItem("cm_logs") || "[]"));
@@ -90,8 +92,91 @@ export default function App() {
 
   const notify = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(""), 3000);
+    setTimeout(() => setToast(""), 3500);
   };
+
+  const isNetworkErr = (err) => !navigator.onLine || !err?.response || err.code === "ERR_NETWORK";
+
+  const enqueueSync = (action) => {
+    setSyncQueue((prev) => {
+      const next = [...prev, { id: Date.now() + Math.random(), ...action }];
+      localStorage.setItem("cm_sync_queue", JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const saveLocalCache = (nextStaff, nextMenu, nextLogs) => {
+    if (nextStaff) {
+      setStaffList(nextStaff);
+      localStorage.setItem("cm_staff", JSON.stringify(nextStaff));
+    }
+    if (nextMenu) {
+      setMenuList(nextMenu);
+      localStorage.setItem("cm_menu", JSON.stringify(nextMenu));
+    }
+    if (nextLogs) {
+      setLogs(nextLogs);
+      localStorage.setItem("cm_logs", JSON.stringify(nextLogs));
+    }
+  };
+
+  const syncOfflineQueue = async (silent = false) => {
+    const currentQueue = JSON.parse(localStorage.getItem("cm_sync_queue") || "[]");
+    if (!token || !navigator.onLine || currentQueue.length === 0) return;
+    const remaining = [];
+    const tempIdMap = {};
+
+    for (const item of currentQueue) {
+      try {
+        let url = item.url;
+        Object.entries(tempIdMap).forEach(([tmpId, realId]) => {
+          url = url.replace(`/${tmpId}/`, `/${realId}/`);
+        });
+        if (item.method === "POST") {
+          const res = await axios.post(`${API_URL}${url}`, item.payload, authHeaders);
+          if (item.tempId && res.data?.id) tempIdMap[item.tempId] = res.data.id;
+        } else if (item.method === "PATCH") {
+          await axios.patch(`${API_URL}${url}`, item.payload, authHeaders);
+        } else if (item.method === "DELETE") {
+          if (!String(url).includes("temp_")) {
+            await axios.delete(`${API_URL}${url}`, authHeaders);
+          }
+        }
+      } catch (err) {
+        if (isNetworkErr(err)) {
+          remaining.push(item);
+        }
+      }
+    }
+
+    localStorage.setItem("cm_sync_queue", JSON.stringify(remaining));
+    setSyncQueue(remaining);
+    if (remaining.length < currentQueue.length) {
+      await fetchAllData();
+      if (!silent) notify(`Synced ${currentQueue.length - remaining.length} offline record(s) to server!`);
+    }
+  };
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      notify("Back online! Syncing offline records...");
+      syncOfflineQueue(false);
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      notify("Offline mode active — changes will save on phone & sync later.");
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    if (navigator.onLine && syncQueue.length > 0 && token) {
+      syncOfflineQueue(true);
+    }
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [token]);
 
   const switchAuthMode = (mode) => {
     setAuthMode(mode);
@@ -477,15 +562,65 @@ export default function App() {
       payment_method: paymentMethod,
       is_paid: isPaid,
     };
+    const staffObj = staffList.find((s) => s.id === Number(selectedStaff));
+    const foodObj = menuList.find((m) => m.id === Number(selectedFood));
+    const calcTotal = Number(quantity) * currentRate;
+
     if (editingMealId) {
-      await axios.patch(`${API_URL}/logs/${editingMealId}/`, payload, authHeaders);
-      notify("Meal record updated!");
+      try {
+        if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+        await axios.patch(`${API_URL}/logs/${editingMealId}/`, payload, authHeaders);
+        notify("Meal record updated!");
+        resetMealForm();
+        fetchAllData();
+      } catch (err) {
+        if (!isNetworkErr(err)) throw err;
+        const updatedLogs = logs.map((l) =>
+          l.id === editingMealId
+            ? {
+                ...l,
+                ...payload,
+                staff_name: staffObj?.name || l.staff_name,
+                food_name: foodObj?.name || l.food_name,
+                total_amount: calcTotal,
+                amount_paid: isPaid ? calcTotal : Math.min(Number(l.amount_paid || 0), calcTotal),
+              }
+            : l
+        );
+        saveLocalCache(null, null, updatedLogs);
+        enqueueSync({ method: "PATCH", url: `/logs/${editingMealId}/`, payload });
+        resetMealForm();
+        notify("Saved offline! Will sync when bundles return.");
+      }
     } else {
-      await axios.post(`${API_URL}/logs/`, payload, authHeaders);
-      notify("Meal saved!");
+      try {
+        if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+        await axios.post(`${API_URL}/logs/`, payload, authHeaders);
+        notify("Meal saved!");
+        resetMealForm();
+        fetchAllData();
+      } catch (err) {
+        if (!isNetworkErr(err)) throw err;
+        const tempId = `temp_${Date.now()}`;
+        const localRecord = {
+          id: tempId,
+          ...payload,
+          staff_name: staffObj?.name || "Staff",
+          food_name: foodObj?.name || "Food",
+          total_amount: calcTotal,
+          amount_paid: isPaid ? calcTotal : 0,
+          balance: isPaid ? 0 : calcTotal,
+          paid_at: isPaid ? new Date().toISOString() : null,
+          audit_notes: "[Offline entry - pending sync]",
+          seller_name: sellerUser,
+          created_at: new Date().toISOString(),
+        };
+        saveLocalCache(null, null, [localRecord, ...logs]);
+        enqueueSync({ method: "POST", url: "/logs/", payload, tempId });
+        resetMealForm();
+        notify("Saved offline on phone! Will auto-sync when online.");
+      }
     }
-    resetMealForm();
-    fetchAllData();
   };
 
   const startEditMeal = (log) => {
@@ -506,13 +641,23 @@ export default function App() {
     const stamp = new Date().toLocaleString();
     const noteLine = `[${stamp}] ${nextPaid ? `Cleared ${log.total_amount}/=` : "Reverted to Unpaid"} by ${sellerUser}`;
     const nextNotes = log.audit_notes ? `${log.audit_notes}\n${noteLine}` : noteLine;
-    await axios.patch(
-      `${API_URL}/logs/${log.id}/`,
-      { is_paid: nextPaid, amount_paid: nextAmountPaid, audit_notes: nextNotes },
-      authHeaders
-    );
-    await fetchAllData();
-    notify(nextPaid ? "Marked Paid" : "Marked Not Paid");
+    const patchData = { is_paid: nextPaid, amount_paid: nextAmountPaid, audit_notes: nextNotes };
+    try {
+      if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+      await axios.patch(`${API_URL}/logs/${log.id}/`, patchData, authHeaders);
+      await fetchAllData();
+      notify(nextPaid ? "Marked Paid" : "Marked Not Paid");
+    } catch (err) {
+      if (!isNetworkErr(err)) throw err;
+      const updated = logs.map((item) =>
+        item.id === log.id
+          ? { ...item, ...patchData, paid_at: nextPaid ? new Date().toISOString() : null }
+          : item
+      );
+      saveLocalCache(null, null, updated);
+      enqueueSync({ method: "PATCH", url: `/logs/${log.id}/`, payload: patchData });
+      notify(`${nextPaid ? "Marked Paid" : "Marked Not Paid"} (Offline — queued to sync)`);
+    }
   };
 
   const recordStaffPayment = async (staffName, totalUnpaid) => {
@@ -545,19 +690,31 @@ export default function App() {
       const noteLine = `[${stamp}] Paid ${applied}/= (Total Paid: ${newPaidTotal}/=, Bal: ${Math.max(newBal, 0)}/=) by ${sellerUser}`;
       const nextNotes = log.audit_notes ? `${log.audit_notes}\n${noteLine}` : noteLine;
 
-      await axios.patch(
-        `${API_URL}/logs/${log.id}/`,
-        {
-          amount_paid: newPaidTotal,
-          is_paid: fullyCleared,
-          audit_notes: nextNotes,
-        },
-        authHeaders
-      );
+      const patchData = {
+        amount_paid: newPaidTotal,
+        is_paid: fullyCleared,
+        audit_notes: nextNotes,
+      };
+      try {
+        if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+        await axios.patch(`${API_URL}/logs/${log.id}/`, patchData, authHeaders);
+      } catch (err) {
+        if (!isNetworkErr(err)) throw err;
+        enqueueSync({ method: "PATCH", url: `/logs/${log.id}/`, payload: patchData });
+      }
+      setLogs((prev) => {
+        const next = prev.map((item) =>
+          item.id === log.id
+            ? { ...item, ...patchData, paid_at: fullyCleared ? new Date().toISOString() : item.paid_at }
+            : item
+        );
+        localStorage.setItem("cm_logs", JSON.stringify(next));
+        return next;
+      });
       remaining -= applied;
     }
 
-    await fetchAllData();
+    if (navigator.onLine) await fetchAllData();
     const finalBalance = totalUnpaid - amountPaidNow;
     notify(
       finalBalance === 0
@@ -631,27 +788,38 @@ export default function App() {
     const noteLine = `[${stamp}] Removed ${amountToRemove}/= (New Paid: ${newPaidTotal}/=, Bal: ${newBal}/=) by ${sellerUser} - ${reason}`;
     const nextNotes = log.audit_notes ? `${log.audit_notes}\n${noteLine}` : noteLine;
 
-    await axios.patch(
-      `${API_URL}/logs/${log.id}/`,
-      {
-        amount_paid: newPaidTotal,
-        is_paid: newPaidTotal >= Number(log.total_amount) && Number(log.total_amount) > 0,
-        audit_notes: nextNotes,
-      },
-      authHeaders
-    );
-    await fetchAllData();
+    const patchData = {
+      amount_paid: newPaidTotal,
+      is_paid: newPaidTotal >= Number(log.total_amount) && Number(log.total_amount) > 0,
+      audit_notes: nextNotes,
+    };
+    try {
+      if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+      await axios.patch(`${API_URL}/logs/${log.id}/`, patchData, authHeaders);
+      await fetchAllData();
+    } catch (err) {
+      if (!isNetworkErr(err)) throw err;
+      const next = logs.map((item) => (item.id === log.id ? { ...item, ...patchData } : item));
+      saveLocalCache(null, null, next);
+      enqueueSync({ method: "PATCH", url: `/logs/${log.id}/`, payload: patchData });
+    }
     notify(`Removed ${amountToRemove}/= from ${log.staff_name}'s meal record.`);
   };
 
   const deleteMealLog = async (id) => {
     if (isBusy || !window.confirm("Delete this meal entry?")) return;
     const updated = logs.filter((item) => item.id !== id);
-    setLogs(updated);
-    localStorage.setItem("cm_logs", JSON.stringify(updated));
+    saveLocalCache(null, null, updated);
     if (editingMealId === id) resetMealForm();
-    await axios.delete(`${API_URL}/logs/${id}/`, authHeaders);
-    notify("Entry deleted");
+    try {
+      if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+      await axios.delete(`${API_URL}/logs/${id}/`, authHeaders);
+      notify("Entry deleted");
+    } catch (err) {
+      if (!isNetworkErr(err)) throw err;
+      enqueueSync({ method: "DELETE", url: `/logs/${id}/` });
+      notify("Deleted offline — will sync when online.");
+    }
   };
 
   const handleSaveStaff = async (e) => {
@@ -890,11 +1058,53 @@ export default function App() {
             <h1>ChakulaMenu</h1>
             <small>Seller: <strong>{sellerUser}</strong></small>
           </div>
-          <div style={{ display: "flex", gap: "8px" }}>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            {syncQueue.length > 0 && (
+              <button
+                className="secondary"
+                disabled={isBusy || !isOnline}
+                style={{ background: isOnline ? "#15803d" : "#b45309" }}
+                onClick={() => syncOfflineQueue(false)}
+              >
+                {isOnline ? `Sync (${syncQueue.length})` : `Offline (${syncQueue.length} queued)`}
+              </button>
+            )}
             <button className="secondary" disabled={isBusy} onClick={exportToPDF}>{isBusy ? "Loading..." : "Export PDF"}</button>
             <button className="secondary" disabled={isBusy} style={{ background: "#991b1b" }} onClick={handleLogout}>Logout</button>
           </div>
         </header>
+
+        {(!isOnline || syncQueue.length > 0) && (
+          <div
+            style={{
+              background: isOnline ? "#fef9c3" : "#fee2e2",
+              color: isOnline ? "#854d0e" : "#991b1b",
+              padding: "8px 12px",
+              borderRadius: "8px",
+              marginBottom: "10px",
+              fontSize: "0.82rem",
+              fontWeight: 700,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <span>
+              {isOnline
+                ? `Online — ${syncQueue.length} offline record(s) ready to sync.`
+                : `Offline Mode (No Data Bundles) — Working from phone storage (${syncQueue.length} pending sync).`}
+            </span>
+            {isOnline && syncQueue.length > 0 && (
+              <button
+                type="button"
+                onClick={() => syncOfflineQueue(false)}
+                style={{ padding: "3px 10px", fontSize: "0.78rem", background: "#15803d", color: "white", border: "none", borderRadius: "6px", cursor: "pointer" }}
+              >
+                Sync Now
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="tabs">
           <button disabled={isBusy} className={tab === "log" ? "active" : ""} onClick={() => setTab("log")}>Record Meal</button>
