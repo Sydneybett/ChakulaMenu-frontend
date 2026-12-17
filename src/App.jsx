@@ -343,6 +343,15 @@ export default function App() {
   const currentRate = currentFood ? Number(currentFood.price) : 0;
   const totalAmount = currentRate * Number(quantity || 0);
 
+  const getLogPaid = (l) => {
+    if (l.amount_paid !== undefined && l.amount_paid !== null) {
+      const p = Number(l.amount_paid);
+      if (p > 0 || !l.is_paid) return p;
+    }
+    return l.is_paid ? Number(l.total_amount) : 0;
+  };
+  const getLogBalance = (l) => Math.max(Number(l.total_amount) - getLogPaid(l), 0);
+
   const unclearedLogs = logs.filter((l) => getLogBalance(l) > 0);
   const clearedLogs = logs.filter((l) => getLogBalance(l) === 0);
 
@@ -354,14 +363,6 @@ export default function App() {
     return l.staff_name.toLowerCase().includes(searchTerm.toLowerCase()) || l.food_name.toLowerCase().includes(searchTerm.toLowerCase());
   });
 
-  const getLogPaid = (l) => {
-    if (l.amount_paid !== undefined && l.amount_paid !== null) {
-      const p = Number(l.amount_paid);
-      if (p > 0 || !l.is_paid) return p;
-    }
-    return l.is_paid ? Number(l.total_amount) : 0;
-  };
-  const getLogBalance = (l) => Math.max(Number(l.total_amount) - getLogPaid(l), 0);
 
   const monthLogs = logs.filter((l) => l.date.startsWith(selectedMonth));
   const staffTotalsMap = {};
