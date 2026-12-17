@@ -908,7 +908,17 @@ export default function App() {
 
         {isStaff && tab === "admin" && <AdminPanel apiUrl={API_URL} authHeaders={authHeaders} notify={notify} />}
 
-        {tab === "reports" && <SalesReport logs={logs} staffList={staffList} menuList={menuList} sellerUser={sellerUser} />}
+        {tab === "reports" && <SalesReport
+          logs={logs}
+          staffList={staffList}
+          menuList={menuList}
+          sellerUser={sellerUser}
+          isBusy={isBusy}
+          onTogglePaid={togglePaidStatus}
+          onReversePayment={reverseMealPayment}
+          onEditMeal={(l) => { startEditMeal(l); setTab("log"); }}
+          onDeleteMeal={deleteMealLog}
+        />}
 
         {tab === "cleared" && (
           <div className="card" style={{ borderLeft: "4px solid #15803d" }}>
@@ -952,58 +962,6 @@ export default function App() {
               </table>
             </div>
 
-            <div style={{ marginTop: "22px", paddingTop: "16px", borderTop: "1.5px solid #e2e8f0" }}>
-              <h4 style={{ margin: "0 0 10px 0", color: "#14532d" }}>All Cleared Meal Logs ({filteredClearedLogs.length})</h4>
-              <div style={{ overflowX: "auto" }}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Meal Date</th>
-                      <th>Staff</th>
-                      <th>Food</th>
-                      <th>Qty</th>
-                      <th>Total</th>
-                      <th>Paid</th>
-                      <th>Method</th>
-                      <th>Date Paid &amp; Audit Details</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredClearedLogs.length === 0 ? (
-                      <tr><td colSpan="9">No cleared meal records yet.</td></tr>
-                    ) : (
-                      filteredClearedLogs.map((l) => (
-                        <tr key={l.id}>
-                          <td>{l.date}</td>
-                          <td><strong>{l.staff_name}</strong></td>
-                          <td>{l.food_name}</td>
-                          <td>{l.quantity}</td>
-                          <td><strong>{l.total_amount}/=</strong></td>
-                          <td style={{ color: "#15803d", fontWeight: 700 }}>{getLogPaid(l)}/=</td>
-                          <td>{l.payment_method}</td>
-                          <td style={{ fontSize: "0.75rem", whiteSpace: "pre-line", color: "#334155", minWidth: "180px" }}>
-                            <div><strong>Recorded:</strong> {l.seller_name || "Cashier"} ({new Date(l.created_at).toLocaleString()})</div>
-                            {l.paid_at && <div style={{ color: "#15803d" }}><strong>Date Paid:</strong> {new Date(l.paid_at).toLocaleString()}</div>}
-                            {l.audit_notes && <div style={{ color: "#0f172a", marginTop: "2px" }}>{l.audit_notes}</div>}
-                          </td>
-                          <td style={{ whiteSpace: "nowrap" }}>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => togglePaidStatus(l)}
-                              style={{ padding: "4px 8px", fontSize: "0.75rem", background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
-                            >
-                              Undo Clear
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
           </div>
         )}
 
@@ -1037,94 +995,6 @@ export default function App() {
               </button>
             </form>
 
-            <div className="card">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "12px" }}>
-                <div>
-                  <h3 style={{ margin: 0 }}>Uncleared Meals ({filteredLogs.length})</h3>
-                  <small style={{ color: "#64748b" }}>Only pending/unpaid meals appear here — cleared items move to Cleared Sheets</small>
-                </div>
-                <input type="text" placeholder="Search staff or food..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} style={{ width: "190px", padding: "6px 10px", fontSize: "0.85rem" }} />
-              </div>
-
-              <div style={{ overflowX: "auto" }}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Meal Date</th>
-                      <th>Staff</th>
-                      <th>Food</th>
-                      <th>Qty</th>
-                      <th>Total</th>
-                      <th>Paid</th>
-                      <th>Balance</th>
-                      <th>Method</th>
-                      <th>Status</th>
-                      <th>Date Paid &amp; Audit Details</th>
-                      <th>Edit / Delete</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredLogs.map((l) => {
-                      const paidAmt = getLogPaid(l);
-                      const balAmt = getLogBalance(l);
-                      const statusLabel = l.is_paid ? "Cleared" : paidAmt > 0 ? "Partial" : "Not Paid";
-                      const statusBg = l.is_paid ? "#dcfce7" : paidAmt > 0 ? "#fef9c3" : "#fee2e2";
-                      const statusColor = l.is_paid ? "#166534" : paidAmt > 0 ? "#854d0e" : "#991b1b";
-                      return (
-                        <tr key={l.id}>
-                          <td>{l.date}</td>
-                          <td><strong>{l.staff_name}</strong></td>
-                          <td>{l.food_name}</td>
-                          <td>{l.quantity}</td>
-                          <td><strong>{l.total_amount}/=</strong></td>
-                          <td style={{ color: "#15803d", fontWeight: 700 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                              <span>{paidAmt}/=</span>
-                              {paidAmt > 0 && (
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => reverseMealPayment(l)}
-                                  style={{
-                                    padding: "2px 6px",
-                                    fontSize: "0.72rem",
-                                    background: "#fef2f2",
-                                    color: "#b91c1c",
-                                    border: "1px solid #fecaca",
-                                    borderRadius: "4px",
-                                    fontWeight: 700,
-                                    cursor: "pointer",
-                                  }}
-                                  title="Remove mistaken paid amount from this meal"
-                                >
-                                  - Remove
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                          <td style={{ color: balAmt > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{balAmt}/=</td>
-                          <td>{l.payment_method}</td>
-                          <td>
-                            <button type="button" disabled={isBusy} onClick={() => togglePaidStatus(l)} style={{ padding: "4px 10px", border: "none", borderRadius: "999px", fontWeight: 700, fontSize: "0.75rem", cursor: "pointer", background: statusBg, color: statusColor }}>
-                              {statusLabel}
-                            </button>
-                          </td>
-                          <td style={{ fontSize: "0.75rem", whiteSpace: "pre-line", color: "#334155", minWidth: "180px" }}>
-                            <div><strong>Recorded:</strong> {l.seller_name || "Cashier"} ({new Date(l.created_at).toLocaleString()})</div>
-                            {l.paid_at && <div style={{ color: "#15803d" }}><strong>Date Paid:</strong> {new Date(l.paid_at).toLocaleString()}</div>}
-                            {l.audit_notes && <div style={{ color: "#0f172a", marginTop: "2px" }}>{l.audit_notes}</div>}
-                          </td>
-                          <td style={{ whiteSpace: "nowrap" }}>
-                            <button type="button" className="edit-btn" disabled={isBusy} onClick={() => startEditMeal(l)}>Edit</button>
-                            <button type="button" className="del-btn" disabled={isBusy} onClick={() => deleteMealLog(l.id)}>Delete</button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
           </>
         )}
 
