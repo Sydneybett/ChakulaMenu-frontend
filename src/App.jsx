@@ -404,6 +404,34 @@ export default function App() {
   const staffSummaryRows = Object.values(staffTotalsMap).sort((a, b) => b.total - a.total);
   const activeStaffRows = staffSummaryRows.filter((r) => r.allTimeUnpaid > 0);
   const clearedStaffRows = staffSummaryRows.filter((r) => r.allTimeUnpaid === 0 && r.entries.length > 0);
+  const allClearedMap = {};
+  logs.forEach((l) => {
+    const paidAmt = getLogPaid(l);
+    const balAmt = getLogBalance(l);
+    if (!allClearedMap[l.staff_name]) {
+      allClearedMap[l.staff_name] = {
+        name: l.staff_name,
+        qty: 0,
+        paid: 0,
+        unpaid: 0,
+        total: 0,
+        priorUnpaid: 0,
+        allTimeUnpaid: 0,
+        allTimePaid: 0,
+        entries: [],
+      };
+    }
+    allClearedMap[l.staff_name].qty += Number(l.quantity);
+    allClearedMap[l.staff_name].total += Number(l.total_amount);
+    allClearedMap[l.staff_name].paid += paidAmt;
+    allClearedMap[l.staff_name].unpaid += balAmt;
+    allClearedMap[l.staff_name].allTimePaid += paidAmt;
+    allClearedMap[l.staff_name].allTimeUnpaid += balAmt;
+    allClearedMap[l.staff_name].entries.push(l);
+  });
+  const allClearedClients = Object.values(allClearedMap)
+    .filter((r) => r.allTimeUnpaid === 0 && r.entries.length > 0)
+    .sort((a, b) => b.total - a.total);
   const monthCumulativeTotal = staffSummaryRows.reduce((s, r) => s + r.total, 0);
   const monthPaidTotal = staffSummaryRows.reduce((s, r) => s + r.paid, 0);
   const monthUnpaidTotal = staffSummaryRows.reduce((s, r) => s + r.unpaid, 0);
@@ -855,7 +883,8 @@ export default function App() {
 
         <div className="tabs">
           <button disabled={isBusy} className={tab === "log" ? "active" : ""} onClick={() => setTab("log")}>Record Meal</button>
-          <button disabled={isBusy} className={tab === "summary" ? "active" : ""} onClick={() => setTab("summary")}>Totals</button>
+          <button disabled={isBusy} className={tab === "summary" ? "active" : ""} onClick={() => setTab("summary")}>Totals ({activeStaffRows.length})</button>
+          <button disabled={isBusy} className={tab === "cleared" ? "active" : ""} onClick={() => setTab("cleared")}>Cleared Sheets ({allClearedClients.length})</button>
           <button disabled={isBusy} className={tab === "staff" ? "active" : ""} onClick={() => setTab("staff")}>Staff ({staffList.length})</button>
           <button disabled={isBusy} className={tab === "menu" ? "active" : ""} onClick={() => setTab("menu")}>Menu ({menuList.length})</button>
           <button disabled={isBusy} className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>Reports</button>
@@ -865,6 +894,50 @@ export default function App() {
         {isStaff && tab === "admin" && <AdminPanel apiUrl={API_URL} authHeaders={authHeaders} notify={notify} />}
 
         {tab === "reports" && <SalesReport logs={logs} staffList={staffList} menuList={menuList} sellerUser={sellerUser} />}
+
+        {tab === "cleared" && (
+          <div className="card" style={{ borderLeft: "4px solid #15803d" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+              <div>
+                <h3 style={{ margin: 0, color: "#15803d" }}>Cleared Sheets ({allClearedClients.length})</h3>
+                <small style={{ color: "#475569", fontWeight: 600 }}>All clients whose balances have been cleared (0/= remaining) — full audit history preserved</small>
+              </div>
+              <input
+                type="text"
+                placeholder="Search cleared client..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                style={{ width: "200px", padding: "6px 10px", fontSize: "0.85rem" }}
+              />
+            </div>
+
+            <div style={{ overflowX: "auto" }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Staff Member</th>
+                    <th>Total Items</th>
+                    <th>Total Debt</th>
+                    <th>Total Paid</th>
+                    <th>Prior Balance</th>
+                    <th>Balance Due</th>
+                    <th>Status</th>
+                    <th>Audit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allClearedClients.filter((r) => r.name.toLowerCase().includes(searchTerm.toLowerCase())).length === 0 ? (
+                    <tr><td colSpan="8">No cleared client sheets yet. Once a client pays their full balance in Totals, they move here automatically.</td></tr>
+                  ) : (
+                    renderStaffAuditRows(
+                      allClearedClients.filter((r) => r.name.toLowerCase().includes(searchTerm.toLowerCase()))
+                    )
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {tab === "log" && (
           <>
