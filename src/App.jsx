@@ -402,6 +402,8 @@ export default function App() {
     staffTotalsMap[l.staff_name].entries.push(l);
   });
   const staffSummaryRows = Object.values(staffTotalsMap).sort((a, b) => b.total - a.total);
+  const activeStaffRows = staffSummaryRows.filter((r) => r.allTimeUnpaid > 0);
+  const clearedStaffRows = staffSummaryRows.filter((r) => r.allTimeUnpaid === 0 && r.entries.length > 0);
   const monthCumulativeTotal = staffSummaryRows.reduce((s, r) => s + r.total, 0);
   const monthPaidTotal = staffSummaryRows.reduce((s, r) => s + r.paid, 0);
   const monthUnpaidTotal = staffSummaryRows.reduce((s, r) => s + r.unpaid, 0);
@@ -711,6 +713,127 @@ export default function App() {
     }
   };
 
+  const renderStaffAuditRows = (rowsList) =>
+    rowsList.map((row) => {
+      const isExpanded = expandedAuditStaff !== row.name;
+      return (
+        <>
+          <tr key={row.name}>
+            <td><strong>{row.name}</strong></td>
+            <td>{row.qty}</td>
+            <td><strong>{row.total}/=</strong></td>
+            <td style={{ color: "#15803d", fontWeight: 700 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                <span>{row.paid}/=</span>
+                {row.allTimePaid > 0 && (
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => reverseStaffPayment(row.name, row.allTimePaid)}
+                    style={{
+                      padding: "2px 6px",
+                      fontSize: "0.72rem",
+                      background: "#fef2f2",
+                      color: "#b91c1c",
+                      border: "1px solid #fecaca",
+                      borderRadius: "4px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                    title="Remove or reduce mistaken paid amount"
+                  >
+                    - Remove
+                  </button>
+                )}
+              </div>
+            </td>
+            <td style={{ color: row.priorUnpaid > 0 ? "#b45309" : "#64748b", fontWeight: 700 }}>{row.priorUnpaid}/=</td>
+            <td style={{ color: row.allTimeUnpaid > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{row.allTimeUnpaid}/=</td>
+            <td>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "4px 10px",
+                  borderRadius: "6px",
+                  border: row.allTimeUnpaid === 0 ? "1.5px solid #15803d" : "1.5px solid #cbd5e1",
+                  background: row.allTimeUnpaid === 0 ? "#dcfce7" : "#f8fafc",
+                  color: row.allTimeUnpaid === 0 ? "#15803d" : "#0f172a",
+                  fontWeight: 700,
+                  fontSize: "0.82rem",
+                  cursor: row.allTimeUnpaid > 0 ? "pointer" : "default",
+                  margin: 0,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={row.allTimeUnpaid === 0}
+                  disabled={isBusy || row.allTimeUnpaid === 0}
+                  onChange={() => recordStaffPayment(row.name, row.allTimeUnpaid)}
+                  style={{ width: "16px", height: "16px", accentColor: "#15803d", cursor: row.allTimeUnpaid > 0 ? "pointer" : "default" }}
+                />
+                <span>{row.allTimeUnpaid === 0 ? "Cleared" : `Pay (${row.allTimeUnpaid}/=)`}</span>
+              </label>
+            </td>
+            <td>
+              <button
+                type="button"
+                className="secondary"
+                style={{ padding: "4px 8px", fontSize: "0.78rem", marginTop: 0 }}
+                onClick={() => setExpandedAuditStaff(isExpanded ? row.name : null)}
+              >
+                {isExpanded ? "Hide Audit" : `Audit (${row.entries.length})`}
+              </button>
+            </td>
+          </tr>
+          {isExpanded && (
+            <tr key={`${row.name}-audit`}>
+              <td colSpan="8" style={{ background: "#f8fafc", padding: "10px" }}>
+                <div style={{ fontWeight: 800, marginBottom: "6px", color: "#0f172a", fontSize: "0.85rem" }}>
+                  Audit Breakdown for {row.name} ({selectedMonth}) — Total: {row.total}/= | Paid: {row.paid}/= | Balance: {row.allTimeUnpaid}/=
+                </div>
+                <table style={{ width: "100%", fontSize: "0.8rem", background: "#ffffff" }}>
+                  <thead>
+                    <tr>
+                      <th>Meal Date</th>
+                      <th>Food & Qty</th>
+                      <th>Total</th>
+                      <th>Paid</th>
+                      <th>Balance</th>
+                      <th>Method</th>
+                      <th>Date Paid &amp; Full Audit Trail</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {row.entries.map((entry) => {
+                      const ePaid = getLogPaid(entry);
+                      const eBal = getLogBalance(entry);
+                      return (
+                        <tr key={entry.id}>
+                          <td>{entry.date}</td>
+                          <td>{entry.quantity}x {entry.food_name} (@ {entry.rate}/=)</td>
+                          <td><strong>{entry.total_amount}/=</strong></td>
+                          <td style={{ color: "#15803d", fontWeight: 700 }}>{ePaid}/=</td>
+                          <td style={{ color: eBal > 0 ? "#b91c1c" : "#15803d", fontWeight: 700 }}>{eBal}/=</td>
+                          <td>{entry.payment_method}</td>
+                          <td style={{ whiteSpace: "pre-line", fontSize: "0.75rem", color: "#334155" }}>
+                            <div><strong>Recorded:</strong> {entry.seller_name || "Cashier"} ({new Date(entry.created_at).toLocaleString()})</div>
+                            {entry.paid_at && <div style={{ color: "#15803d" }}><strong>Cleared At:</strong> {new Date(entry.paid_at).toLocaleString()}</div>}
+                            {entry.audit_notes && <div style={{ marginTop: "2px", color: "#0f172a" }}>{entry.audit_notes}</div>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          )}
+        </>
+      );
+    });
+
   return (
     <div className="portal-wrapper">
       {loadingBadge}
@@ -873,128 +996,29 @@ export default function App() {
                 <table>
                   <thead><tr><th>Staff Member</th><th>Month Items</th><th>Month Total</th><th>Month Paid</th><th>Prior Balance</th><th>Total Balance Due</th><th>Cleared</th><th>Audit</th></tr></thead>
                   <tbody>
-                    {staffSummaryRows.length === 0 ? (
-                      <tr><td colSpan="8">No meals recorded for {selectedMonth}.</td></tr>
+                    {activeStaffRows.length === 0 ? (
+                      <tr><td colSpan="8">All staff balances are cleared for {selectedMonth}!</td></tr>
                     ) : (
-                      staffSummaryRows.map((row) => {
-                        const isExpanded = expandedAuditStaff !== row.name;
-                        return (
-                          <>
-                            <tr key={row.name}>
-                              <td><strong>{row.name}</strong></td>
-                              <td>{row.qty}</td>
-                              <td><strong>{row.total}/=</strong></td>
-                              <td style={{ color: "#15803d", fontWeight: 700 }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                                  <span>{row.paid}/=</span>
-                                  {row.allTimePaid > 0 && (
-                                    <button
-                                      type="button"
-                                      disabled={isBusy}
-                                      onClick={() => reverseStaffPayment(row.name, row.allTimePaid)}
-                                      style={{
-                                        padding: "2px 6px",
-                                        fontSize: "0.72rem",
-                                        background: "#fef2f2",
-                                        color: "#b91c1c",
-                                        border: "1px solid #fecaca",
-                                        borderRadius: "4px",
-                                        fontWeight: 700,
-                                        cursor: "pointer",
-                                      }}
-                                      title="Remove or reduce mistaken paid amount"
-                                    >
-                                      - Remove
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                              <td style={{ color: row.priorUnpaid > 0 ? "#b45309" : "#64748b", fontWeight: 700 }}>{row.priorUnpaid}/=</td>
-                              <td style={{ color: row.allTimeUnpaid > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{row.allTimeUnpaid}/=</td>
-                              <td>
-                                <label
-                                  style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: "6px",
-                                    padding: "4px 10px",
-                                    borderRadius: "6px",
-                                    border: row.allTimeUnpaid === 0 ? "1.5px solid #15803d" : "1.5px solid #cbd5e1",
-                                    background: row.allTimeUnpaid === 0 ? "#dcfce7" : "#f8fafc",
-                                    color: row.allTimeUnpaid === 0 ? "#15803d" : "#0f172a",
-                                    fontWeight: 700,
-                                    fontSize: "0.82rem",
-                                    cursor: row.allTimeUnpaid > 0 ? "pointer" : "default",
-                                    margin: 0,
-                                  }}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={row.allTimeUnpaid === 0}
-                                    disabled={isBusy || row.allTimeUnpaid === 0}
-                                    onChange={() => recordStaffPayment(row.name, row.allTimeUnpaid)}
-                                    style={{ width: "16px", height: "16px", accentColor: "#15803d", cursor: row.allTimeUnpaid > 0 ? "pointer" : "default" }}
-                                  />
-                                  <span>{row.allTimeUnpaid === 0 ? "Cleared" : `Pay (${row.allTimeUnpaid}/=)`}</span>
-                                </label>
-                              </td>
-                              <td>
-                                <button
-                                  type="button"
-                                  className="secondary"
-                                  style={{ padding: "4px 8px", fontSize: "0.78rem", marginTop: 0 }}
-                                  onClick={() => setExpandedAuditStaff(isExpanded ? row.name : null)}
-                                >
-                                  {isExpanded ? "Hide Audit" : `Audit (${row.entries.length})`}
-                                </button>
-                              </td>
-                            </tr>
-                            {isExpanded && (
-                              <tr key={`${row.name}-audit`}>
-                                <td colSpan="8" style={{ background: "#f8fafc", padding: "10px" }}>
-                                  <div style={{ fontWeight: 800, marginBottom: "6px", color: "#0f172a", fontSize: "0.85rem" }}>
-                                    Audit Breakdown for {row.name} ({selectedMonth}) — Total: {row.total}/= | Paid: {row.paid}/= | Balance: {row.unpaid}/=
-                                  </div>
-                                  <table style={{ width: "100%", fontSize: "0.8rem", background: "#ffffff" }}>
-                                    <thead>
-                                      <tr>
-                                        <th>Meal Date</th>
-                                        <th>Food & Qty</th>
-                                        <th>Total</th>
-                                        <th>Paid</th>
-                                        <th>Balance</th>
-                                        <th>Method</th>
-                                        <th>Date Paid &amp; Full Audit Trail</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {row.entries.map((entry) => {
-                                        const ePaid = getLogPaid(entry);
-                                        const eBal = getLogBalance(entry);
-                                        return (
-                                          <tr key={entry.id}>
-                                            <td>{entry.date}</td>
-                                            <td>{entry.quantity}x {entry.food_name} (@ {entry.rate}/=)</td>
-                                            <td><strong>{entry.total_amount}/=</strong></td>
-                                            <td style={{ color: "#15803d", fontWeight: 700 }}>{ePaid}/=</td>
-                                            <td style={{ color: eBal > 0 ? "#b91c1c" : "#15803d", fontWeight: 700 }}>{eBal}/=</td>
-                                            <td>{entry.payment_method}</td>
-                                            <td style={{ whiteSpace: "pre-line", fontSize: "0.75rem", color: "#334155" }}>
-                                              <div><strong>Recorded:</strong> {entry.seller_name || "Cashier"} ({new Date(entry.created_at).toLocaleString()})</div>
-                                              {entry.paid_at && <div style={{ color: "#15803d" }}><strong>Cleared At:</strong> {new Date(entry.paid_at).toLocaleString()}</div>}
-                                              {entry.audit_notes && <div style={{ marginTop: "2px", color: "#0f172a" }}>{entry.audit_notes}</div>}
-                                            </td>
-                                          </tr>
-                                        );
-                                      })}
-                                    </tbody>
-                                  </table>
-                                </td>
-                              </tr>
-                            )}
-                          </>
-                        );
-                      })
+                      renderStaffAuditRows(activeStaffRows)
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="card" style={{ borderLeft: "4px solid #15803d" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "12px" }}>
+                <h3 style={{ margin: 0, color: "#15803d" }}>Cleared Sheets ({clearedStaffRows.length})</h3>
+                <small style={{ color: "#475569", fontWeight: 600 }}>Clients with 0/= remaining balance (moved automatically upon clearance)</small>
+              </div>
+              <div style={{ overflowX: "auto" }}>
+                <table>
+                  <thead><tr><th>Staff Member</th><th>Month Items</th><th>Month Total</th><th>Month Paid</th><th>Prior Balance</th><th>Total Balance Due</th><th>Cleared</th><th>Audit</th></tr></thead>
+                  <tbody>
+                    {clearedStaffRows.length === 0 ? (
+                      <tr><td colSpan="8">No cleared client sheets for {selectedMonth} yet.</td></tr>
+                    ) : (
+                      renderStaffAuditRows(clearedStaffRows)
                     )}
                   </tbody>
                 </table>
