@@ -1330,7 +1330,29 @@ export default function App() {
                             <td><strong>{l.staff_name}</strong></td>
                             <td>{l.quantity}x {l.food_name}</td>
                             <td>{l.date}</td>
-                            <td style={{ color: "#15803d", fontWeight: 800 }}>{getLogPaid(l)}/=</td>
+                            <td style={{ color: "#15803d", fontWeight: 800 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                <span>{getLogPaid(l)}/=</span>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => reverseMealPayment(l)}
+                                  style={{
+                                    padding: "2px 6px",
+                                    fontSize: "0.72rem",
+                                    background: "#fef2f2",
+                                    color: "#b91c1c",
+                                    border: "1px solid #fecaca",
+                                    borderRadius: "4px",
+                                    fontWeight: 700,
+                                    cursor: "pointer",
+                                  }}
+                                  title="Remove mistaken paid amount"
+                                >
+                                  - Remove
+                                </button>
+                              </div>
+                            </td>
                             <td>{l.payment_method}</td>
                             <td style={{ fontSize: "0.75rem", whiteSpace: "pre-line", color: "#334155", minWidth: "170px" }}>
                               <div><strong>By:</strong> {l.seller_name || "Cashier"}</div>
