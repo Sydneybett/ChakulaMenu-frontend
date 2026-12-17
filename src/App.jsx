@@ -823,6 +823,86 @@ export default function App() {
     notify(`Removed ${amountToRemove}/= from ${log.staff_name}'s meal record.`);
   };
 
+  const removeStaffUnpaidDebt = async (staffName, totalUnpaid) => {
+    if (isBusy || totalUnpaid <= 0) return;
+    const input = window.prompt(
+      `${staffName} currently has ${totalUnpaid}/= UNPAID balance.\nEnter mistaken unpaid amount to remove (1 to ${totalUnpaid}):`,
+      String(totalUnpaid)
+    );
+    if (input === null) return;
+    const cleaned = String(input).replace(/[^0-9.]/g, "");
+    const amountToRemove = Number(cleaned);
+    if (!Number.isFinite(amountToRemove) || amountToRemove <= 0 || amountToRemove > totalUnpaid) {
+      return alert(`Please enter a valid amount between 1 and ${totalUnpaid}.`);
+    }
+    const reason = window.prompt("Reason for removing unpaid amount (optional):", "Mistaken meal/debt entry") || "Debt removed";
+
+    const unpaidLogs = logs
+      .filter((l) => l.staff_name === staffName && getLogBalance(l) > 0)
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+
+    let remaining = amountToRemove;
+    const stamp = new Date().toLocaleString();
+
+    for (const log of unpaidLogs) {
+      if (remaining <= 0) break;
+      const currentPaid = getLogPaid(log);
+      const currentBal = getLogBalance(log);
+      const currentTotal = Number(log.total_amount);
+
+      if (remaining >= currentBal && currentPaid === 0) {
+        // Entire unpaid meal entry is removed
+        setLogs((prev) => {
+          const next = prev.filter((item) => item.id !== log.id);
+          localStorage.setItem("cm_logs", JSON.stringify(next));
+          return next;
+        });
+        try {
+          if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+          await axios.delete(`${API_URL}/logs/${log.id}/`, authHeaders);
+        } catch (err) {
+          if (!isNetworkErr(err)) throw err;
+          enqueueSync({ method: "DELETE", url: `/logs/${log.id}/` });
+        }
+        remaining -= currentBal;
+      } else {
+        // Partial debt reduction: reduce total_amount by reducing rate/quantity proportionally or adjusting rate
+        const deductBal = Math.min(remaining, currentBal);
+        const newTotal = Math.max(currentTotal - deductBal, currentPaid);
+        const newQty = 1;
+        const newRate = newTotal;
+        const fullyCleared = newTotal <= currentPaid;
+        const noteLine = `[${stamp}] Removed ${deductBal}/= unpaid debt (New Total: ${newTotal}/=, Paid: ${currentPaid}/=) by ${sellerUser} - ${reason}`;
+        const nextNotes = log.audit_notes ? `${log.audit_notes}\n${noteLine}` : noteLine;
+        const patchData = {
+          quantity: newQty,
+          rate: newRate,
+          amount_paid: currentPaid,
+          is_paid: fullyCleared,
+          audit_notes: nextNotes,
+        };
+        try {
+          if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+          await axios.patch(`${API_URL}/logs/${log.id}/`, patchData, authHeaders);
+        } catch (err) {
+          if (!isNetworkErr(err)) throw err;
+          enqueueSync({ method: "PATCH", url: `/logs/${log.id}/`, payload: patchData });
+        }
+        setLogs((prev) => {
+          const next = prev.map((item) =>
+            item.id === log.id ? { ...item, ...patchData, total_amount: newTotal } : item
+          );
+          localStorage.setItem("cm_logs", JSON.stringify(next));
+          return next;
+        });
+        remaining -= deductBal;
+      }
+    }
+
+    if (navigator.onLine) await fetchAllData();
+    notify(`Removed ${amountToRemove}/= from ${staffName}'s unpaid balance.`);
+  };
+
   const deleteMealLog = async (id) => {
     if (isBusy || !window.confirm("Delete this meal entry?")) return;
     const updated = logs.filter((item) => item.id !== id);
@@ -997,7 +1077,31 @@ export default function App() {
           </div>
         </td>
         <td style={{ color: row.priorUnpaid > 0 ? "#b45309" : "#64748b", fontWeight: 700 }}>{row.priorUnpaid}/=</td>
-        <td style={{ color: row.allTimeUnpaid > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{row.allTimeUnpaid}/=</td>
+        <td style={{ color: row.allTimeUnpaid > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+            <span>{row.allTimeUnpaid}/=</span>
+            {row.allTimeUnpaid > 0 && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => removeStaffUnpaidDebt(row.name, row.allTimeUnpaid)}
+                style={{
+                  padding: "2px 6px",
+                  fontSize: "0.72rem",
+                  background: "#fef2f2",
+                  color: "#b91c1c",
+                  border: "1px solid #fecaca",
+                  borderRadius: "4px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+                title="Remove mistaken unpaid balance"
+              >
+                - Remove
+              </button>
+            )}
+          </div>
+        </td>
         <td style={{ color: row.creditBalance > 0 ? "#0369a1" : "#64748b", fontWeight: 800 }}>
           {row.creditBalance > 0 ? `+${row.creditBalance}/= Credit` : "0/="}
         </td>
