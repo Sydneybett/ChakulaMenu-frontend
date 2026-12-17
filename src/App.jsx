@@ -448,6 +448,44 @@ export default function App() {
     return l.staff_name.toLowerCase().includes(searchTerm.toLowerCase()) || l.food_name.toLowerCase().includes(searchTerm.toLowerCase());
   });
 
+  const clearedByDateGroups = (() => {
+    const groups = {};
+    filteredClearedLogs.forEach((l) => {
+      const clearIso = l.paid_at || l.created_at || l.date;
+      const dObj = new Date(clearIso);
+      const dateKey = !Number.isNaN(dObj.getTime())
+        ? dObj.toLocaleDateString("en-CA", { timeZone: "Africa/Nairobi" })
+        : String(l.date);
+      const dateLabel = !Number.isNaN(dObj.getTime())
+        ? dObj.toLocaleDateString("en-KE", {
+            timeZone: "Africa/Nairobi",
+            weekday: "long",
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          })
+        : String(l.date);
+      const timeLabel = !Number.isNaN(dObj.getTime())
+        ? dObj.toLocaleTimeString("en-KE", {
+            timeZone: "Africa/Nairobi",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "--:--";
+      if (!groups[dateKey]) {
+        groups[dateKey] = { dateKey, dateLabel, totalPaid: 0, items: [] };
+      }
+      groups[dateKey].totalPaid += getLogPaid(l);
+      groups[dateKey].items.push({ ...l, _timeLabel: timeLabel, _sortTs: dObj.getTime() || 0 });
+    });
+    return Object.values(groups)
+      .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+      .map((g) => ({
+        ...g,
+        items: g.items.sort((a, b) => b._sortTs - a._sortTs),
+      }));
+  })();
+
 
   const monthLogs = logs.filter((l) => l.date.startsWith(selectedMonth));
   const staffTotalsMap = {};
@@ -1224,44 +1262,98 @@ export default function App() {
           <div className="card" style={{ borderLeft: "4px solid #15803d" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
               <div>
-                <h3 style={{ margin: 0, color: "#15803d" }}>Cleared Sheets ({allClearedClients.length})</h3>
-                <small style={{ color: "#475569", fontWeight: 600 }}>All clients whose balances have been cleared (0/= remaining) — full audit history preserved</small>
+                <h3 style={{ margin: 0, color: "#15803d" }}>Cleared Sheets ({filteredClearedLogs.length})</h3>
+                <small style={{ color: "#475569", fontWeight: 600 }}>Grouped by Clearance Date on top, with exact Time on the left of every row</small>
               </div>
               <input
                 type="text"
-                placeholder="Search cleared client..."
+                placeholder="Search cleared client or food..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                style={{ width: "200px", padding: "6px 10px", fontSize: "0.85rem" }}
+                style={{ width: "210px", padding: "6px 10px", fontSize: "0.85rem" }}
               />
             </div>
 
-            <div style={{ overflowX: "auto" }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Staff Member</th>
-                    <th>Total Items</th>
-                    <th>Total Debt</th>
-                    <th>Total Paid</th>
-                    <th>Prior Balance</th>
-                    <th>Balance Due</th>
-                    <th>Status</th>
-                    
-                  </tr>
-                </thead>
-                <tbody>
-                  {allClearedClients.filter((r) => r.name.toLowerCase().includes(searchTerm.toLowerCase())).length === 0 ? (
-                    <tr><td colSpan="9">No fully cleared client sheets yet. Individual cleared meal logs are listed below.</td></tr>
-                  ) : (
-                    renderStaffAuditRows(
-                      allClearedClients.filter((r) => r.name.toLowerCase().includes(searchTerm.toLowerCase()))
-                    )
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {clearedByDateGroups.length === 0 ? (
+              <p style={{ color: "#64748b", fontWeight: 600 }}>No cleared records yet. Once a client or meal is cleared, it appears here grouped by date.</p>
+            ) : (
+              clearedByDateGroups.map((group) => (
+                <div
+                  key={group.dateKey}
+                  style={{
+                    marginBottom: "18px",
+                    border: "1.5px solid #bbf7d0",
+                    borderRadius: "10px",
+                    overflow: "hidden",
+                    background: "#ffffff",
+                  }}
+                >
+                  <div
+                    style={{
+                      background: "#dcfce7",
+                      color: "#14532d",
+                      padding: "10px 14px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "8px",
+                      borderBottom: "1.5px solid #bbf7d0",
+                    }}
+                  >
+                    <strong style={{ fontSize: "0.98rem" }}>{group.dateLabel}</strong>
+                    <span style={{ fontWeight: 800, fontSize: "0.86rem", background: "#15803d", color: "#ffffff", padding: "3px 10px", borderRadius: "999px" }}>
+                      {group.items.length} Cleared | Total: {group.totalPaid.toLocaleString()}/=
+                    </span>
+                  </div>
 
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ margin: 0 }}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: "95px" }}>Time</th>
+                          <th>Staff Member</th>
+                          <th>Food &amp; Qty</th>
+                          <th>Meal Date</th>
+                          <th>Paid</th>
+                          <th>Method</th>
+                          <th>Audit Details</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {group.items.map((l) => (
+                          <tr key={l.id}>
+                            <td style={{ fontWeight: 800, color: "#15803d", whiteSpace: "nowrap", background: "#f0fdf4" }}>
+                              {l._timeLabel}
+                            </td>
+                            <td><strong>{l.staff_name}</strong></td>
+                            <td>{l.quantity}x {l.food_name}</td>
+                            <td>{l.date}</td>
+                            <td style={{ color: "#15803d", fontWeight: 800 }}>{getLogPaid(l)}/=</td>
+                            <td>{l.payment_method}</td>
+                            <td style={{ fontSize: "0.75rem", whiteSpace: "pre-line", color: "#334155", minWidth: "170px" }}>
+                              <div><strong>By:</strong> {l.seller_name || "Cashier"}</div>
+                              {l.audit_notes && <div style={{ color: "#0f172a", marginTop: "2px" }}>{l.audit_notes}</div>}
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => togglePaidStatus(l)}
+                                style={{ padding: "4px 8px", fontSize: "0.75rem", background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca", borderRadius: "6px", fontWeight: 700, cursor: "pointer" }}
+                              >
+                                Undo Clear
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         )}
 
