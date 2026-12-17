@@ -41,6 +41,7 @@ export default function App() {
 
   const today = new Date().toISOString().split("T")[0];
   const [selectedMonth, setSelectedMonth] = useState(today.slice(0, 7));
+  const [expandedAuditStaff, setExpandedAuditStaff] = useState(null);
 
   const [editingMealId, setEditingMealId] = useState(null);
   const [date, setDate] = useState(today);
@@ -348,17 +349,29 @@ export default function App() {
     return matchesText && matchesPaid;
   });
 
+  const getLogPaid = (l) => {
+    if (l.amount_paid !== undefined && l.amount_paid !== null) {
+      const p = Number(l.amount_paid);
+      if (p > 0 || !l.is_paid) return p;
+    }
+    return l.is_paid ? Number(l.total_amount) : 0;
+  };
+  const getLogBalance = (l) => Math.max(Number(l.total_amount) - getLogPaid(l), 0);
+
   const monthLogs = logs.filter((l) => l.date.startsWith(selectedMonth));
   const staffTotalsMap = {};
   monthLogs.forEach((l) => {
     if (!staffTotalsMap[l.staff_name]) {
-      staffTotalsMap[l.staff_name] = { name: l.staff_name, qty: 0, paid: 0, unpaid: 0, total: 0 };
+      staffTotalsMap[l.staff_name] = { name: l.staff_name, qty: 0, paid: 0, unpaid: 0, total: 0, entries: [] };
     }
     const amt = Number(l.total_amount);
+    const paidAmt = getLogPaid(l);
+    const balAmt = getLogBalance(l);
     staffTotalsMap[l.staff_name].qty += Number(l.quantity);
     staffTotalsMap[l.staff_name].total += amt;
-    if (l.is_paid) staffTotalsMap[l.staff_name].paid += amt;
-    else staffTotalsMap[l.staff_name].unpaid += amt;
+    staffTotalsMap[l.staff_name].paid += paidAmt;
+    staffTotalsMap[l.staff_name].unpaid += balAmt;
+    staffTotalsMap[l.staff_name].entries.push(l);
   });
   const staffSummaryRows = Object.values(staffTotalsMap).sort((a, b) => b.total - a.total);
   const monthCumulativeTotal = staffSummaryRows.reduce((s, r) => s + r.total, 0);
@@ -370,10 +383,12 @@ export default function App() {
     const mKey = l.date.slice(0, 7);
     if (!monthlyHistoryMap[mKey]) monthlyHistoryMap[mKey] = { month: mKey, items: 0, paid: 0, unpaid: 0, cumulative: 0 };
     const amt = Number(l.total_amount);
+    const paidAmt = getLogPaid(l);
+    const balAmt = getLogBalance(l);
     monthlyHistoryMap[mKey].items += Number(l.quantity);
     monthlyHistoryMap[mKey].cumulative += amt;
-    if (l.is_paid) monthlyHistoryMap[mKey].paid += amt;
-    else monthlyHistoryMap[mKey].unpaid += amt;
+    monthlyHistoryMap[mKey].paid += paidAmt;
+    monthlyHistoryMap[mKey].unpaid += balAmt;
   });
   const monthlyHistoryRows = Object.values(monthlyHistoryMap).sort((a, b) => b.month.localeCompare(a.month));
 
@@ -422,11 +437,18 @@ export default function App() {
 
   const togglePaidStatus = async (log) => {
     if (isBusy) return;
-    const updated = logs.map((item) => item.id === log.id ? { ...item, is_paid: !item.is_paid } : item);
-    setLogs(updated);
-    localStorage.setItem("cm_logs", JSON.stringify(updated));
-    await axios.patch(`${API_URL}/logs/${log.id}/`, { is_paid: !log.is_paid }, authHeaders);
-    notify(log.is_paid ? "Marked Not Paid" : "Marked Paid");
+    const nextPaid = !log.is_paid;
+    const nextAmountPaid = nextPaid ? Number(log.total_amount) : 0;
+    const stamp = new Date().toLocaleString();
+    const noteLine = `[${stamp}] ${nextPaid ? `Cleared ${log.total_amount}/=` : "Reverted to Unpaid"} by ${sellerUser}`;
+    const nextNotes = log.audit_notes ? `${log.audit_notes}\n${noteLine}` : noteLine;
+    await axios.patch(
+      `${API_URL}/logs/${log.id}/`,
+      { is_paid: nextPaid, amount_paid: nextAmountPaid, audit_notes: nextNotes },
+      authHeaders
+    );
+    await fetchAllData();
+    notify(nextPaid ? "Marked Paid" : "Marked Not Paid");
   };
 
   const recordStaffPayment = async (staffName, totalUnpaid) => {
@@ -436,53 +458,47 @@ export default function App() {
       String(totalUnpaid)
     );
     if (input === null) return;
-    const amountPaid = Number(input);
-    if (!Number.isFinite(amountPaid) || amountPaid <= 0 || amountPaid > totalUnpaid) {
+    const amountPaidNow = Number(input);
+    if (!Number.isFinite(amountPaidNow) || amountPaidNow <= 0 || amountPaidNow > totalUnpaid) {
       return alert(`Please enter a valid amount between 1 and ${totalUnpaid}.`);
     }
 
     const unpaidLogs = monthLogs
-      .filter((l) => l.staff_name === staffName && !l.is_paid)
+      .filter((l) => l.staff_name === staffName && getLogBalance(l) > 0)
       .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
 
-    let remaining = amountPaid;
+    let remaining = amountPaidNow;
+    const stamp = new Date().toLocaleString();
+
     for (const log of unpaidLogs) {
       if (remaining <= 0) break;
-      const logAmt = Number(log.total_amount);
-      if (remaining >= logAmt) {
-        await axios.patch(`${API_URL}/logs/${log.id}/`, { is_paid: true }, authHeaders);
-        remaining -= logAmt;
-      } else {
-        const balanceLeft = logAmt - remaining;
-        await axios.patch(
-          `${API_URL}/logs/${log.id}/`,
-          { quantity: 1, rate: balanceLeft, total_amount: balanceLeft, is_paid: false },
-          authHeaders
-        );
-        await axios.post(
-          `${API_URL}/logs/`,
-          {
-            date: log.date,
-            staff: log.staff,
-            food_item: log.food_item,
-            quantity: 1,
-            rate: remaining,
-            total_amount: remaining,
-            payment_method: log.payment_method,
-            is_paid: true,
-          },
-          authHeaders
-        );
-        remaining = 0;
-      }
+      const currentPaid = getLogPaid(log);
+      const currentBal = getLogBalance(log);
+      const applied = Math.min(remaining, currentBal);
+      const newPaidTotal = currentPaid + applied;
+      const newBal = Number(log.total_amount) - newPaidTotal;
+      const fullyCleared = newBal <= 0;
+      const noteLine = `[${stamp}] Paid ${applied}/= (Total Paid: ${newPaidTotal}/=, Bal: ${Math.max(newBal, 0)}/=) by ${sellerUser}`;
+      const nextNotes = log.audit_notes ? `${log.audit_notes}\n${noteLine}` : noteLine;
+
+      await axios.patch(
+        `${API_URL}/logs/${log.id}/`,
+        {
+          amount_paid: newPaidTotal,
+          is_paid: fullyCleared,
+          audit_notes: nextNotes,
+        },
+        authHeaders
+      );
+      remaining -= applied;
     }
 
     await fetchAllData();
-    const newBalance = totalUnpaid - amountPaid;
+    const finalBalance = totalUnpaid - amountPaidNow;
     notify(
-      newBalance === 0
+      finalBalance === 0
         ? `${staffName}'s balance cleared!`
-        : `Recorded ${amountPaid}/= for ${staffName}. Remaining balance: ${newBalance}/=`
+        : `Recorded ${amountPaidNow}/= for ${staffName}. Remaining balance: ${finalBalance}/=`
     );
   };
 
@@ -601,8 +617,18 @@ export default function App() {
 
       autoTable(doc, {
         startY: doc.lastAutoTable.finalY + 10,
-        head: [["Date", "Staff", "Food", "Qty", "Total", "Method", "Status"]],
-        body: monthLogs.map((l) => [l.date, l.staff_name, l.food_name, l.quantity, `${l.total_amount}/=`, l.payment_method, l.is_paid ? "PAID" : "NOT PAID"]),
+        head: [["Date", "Staff", "Food", "Qty", "Total", "Paid", "Balance", "Status", "Audit Trail / Cashier"]],
+        body: monthLogs.map((l) => [
+          l.date,
+          l.staff_name,
+          l.food_name,
+          l.quantity,
+          `${l.total_amount}/=`,
+          `${getLogPaid(l)}/=`,
+          `${getLogBalance(l)}/=`,
+          l.is_paid ? "CLEARED" : getLogPaid(l) > 0 ? "PARTIAL" : "UNPAID",
+          [l.seller_name ? `By: ${l.seller_name}` : "", l.paid_at ? `Cleared: ${new Date(l.paid_at).toLocaleString()}` : "", l.audit_notes || ""].filter(Boolean).join(" | "),
+        ]),
       });
 
       await savePdf(doc, `ChakulaMenu_${selectedMonth}.pdf`);
@@ -744,47 +770,105 @@ export default function App() {
 
               <div style={{ overflowX: "auto" }}>
                 <table>
-                  <thead><tr><th>Staff Member</th><th>Items</th><th>Paid</th><th>Balance</th><th>Staff Total</th><th>Cleared</th></tr></thead>
+                  <thead><tr><th>Staff Member</th><th>Items</th><th>Total Debt</th><th>Paid</th><th>Balance</th><th>Cleared</th><th>Audit</th></tr></thead>
                   <tbody>
                     {staffSummaryRows.length === 0 ? (
-                      <tr><td colSpan="6">No meals recorded for {selectedMonth}.</td></tr>
+                      <tr><td colSpan="7">No meals recorded for {selectedMonth}.</td></tr>
                     ) : (
-                      staffSummaryRows.map((row) => (
-                        <tr key={row.name}>
-                          <td><strong>{row.name}</strong></td>
-                          <td>{row.qty}</td>
-                          <td style={{ color: "#15803d", fontWeight: 700 }}>{row.paid}/=</td>
-                          <td style={{ color: "#b91c1c", fontWeight: 700 }}>{row.unpaid}/=</td>
-                          <td><strong>{row.total}/=</strong></td>
-                          <td>
-                            <label
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "6px",
-                                padding: "4px 10px",
-                                borderRadius: "6px",
-                                border: row.unpaid === 0 ? "1.5px solid #15803d" : "1.5px solid #cbd5e1",
-                                background: row.unpaid === 0 ? "#dcfce7" : "#f8fafc",
-                                color: row.unpaid === 0 ? "#15803d" : "#0f172a",
-                                fontWeight: 700,
-                                fontSize: "0.82rem",
-                                cursor: row.unpaid > 0 ? "pointer" : "default",
-                                margin: 0,
-                              }}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={row.unpaid === 0}
-                                disabled={isBusy || row.unpaid === 0}
-                                onChange={() => recordStaffPayment(row.name, row.unpaid)}
-                                style={{ width: "16px", height: "16px", accentColor: "#15803d", cursor: row.unpaid > 0 ? "pointer" : "default" }}
-                              />
-                              <span>{row.unpaid === 0 ? "Cleared" : `Pay / Clear (${row.unpaid}/=)`}</span>
-                            </label>
-                          </td>
-                        </tr>
-                      ))
+                      staffSummaryRows.map((row) => {
+                        const isExpanded = expandedAuditStaff === row.name;
+                        return (
+                          <>
+                            <tr key={row.name}>
+                              <td><strong>{row.name}</strong></td>
+                              <td>{row.qty}</td>
+                              <td><strong>{row.total}/=</strong></td>
+                              <td style={{ color: "#15803d", fontWeight: 700 }}>{row.paid}/=</td>
+                              <td style={{ color: row.unpaid > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{row.unpaid}/=</td>
+                              <td>
+                                <label
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "6px",
+                                    padding: "4px 10px",
+                                    borderRadius: "6px",
+                                    border: row.unpaid === 0 ? "1.5px solid #15803d" : "1.5px solid #cbd5e1",
+                                    background: row.unpaid === 0 ? "#dcfce7" : "#f8fafc",
+                                    color: row.unpaid === 0 ? "#15803d" : "#0f172a",
+                                    fontWeight: 700,
+                                    fontSize: "0.82rem",
+                                    cursor: row.unpaid > 0 ? "pointer" : "default",
+                                    margin: 0,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={row.unpaid === 0}
+                                    disabled={isBusy || row.unpaid === 0}
+                                    onChange={() => recordStaffPayment(row.name, row.unpaid)}
+                                    style={{ width: "16px", height: "16px", accentColor: "#15803d", cursor: row.unpaid > 0 ? "pointer" : "default" }}
+                                  />
+                                  <span>{row.unpaid === 0 ? "Cleared" : `Pay (${row.unpaid}/=)`}</span>
+                                </label>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  style={{ padding: "4px 8px", fontSize: "0.78rem", marginTop: 0 }}
+                                  onClick={() => setExpandedAuditStaff(isExpanded ? null : row.name)}
+                                >
+                                  {isExpanded ? "Hide Audit" : `Audit (${row.entries.length})`}
+                                </button>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr key={`${row.name}-audit`}>
+                                <td colSpan="7" style={{ background: "#f8fafc", padding: "10px" }}>
+                                  <div style={{ fontWeight: 800, marginBottom: "6px", color: "#0f172a", fontSize: "0.85rem" }}>
+                                    Audit Breakdown for {row.name} ({selectedMonth}) — Total: {row.total}/= | Paid: {row.paid}/= | Balance: {row.unpaid}/=
+                                  </div>
+                                  <table style={{ width: "100%", fontSize: "0.8rem", background: "#ffffff" }}>
+                                    <thead>
+                                      <tr>
+                                        <th>Date</th>
+                                        <th>Food & Qty</th>
+                                        <th>Total</th>
+                                        <th>Paid</th>
+                                        <th>Balance</th>
+                                        <th>Method</th>
+                                        <th>Recorded By / Payment Audit Log</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {row.entries.map((entry) => {
+                                        const ePaid = getLogPaid(entry);
+                                        const eBal = getLogBalance(entry);
+                                        return (
+                                          <tr key={entry.id}>
+                                            <td>{entry.date}</td>
+                                            <td>{entry.quantity}x {entry.food_name} (@ {entry.rate}/=)</td>
+                                            <td><strong>{entry.total_amount}/=</strong></td>
+                                            <td style={{ color: "#15803d", fontWeight: 700 }}>{ePaid}/=</td>
+                                            <td style={{ color: eBal > 0 ? "#b91c1c" : "#15803d", fontWeight: 700 }}>{eBal}/=</td>
+                                            <td>{entry.payment_method}</td>
+                                            <td style={{ whiteSpace: "pre-line", fontSize: "0.75rem", color: "#334155" }}>
+                                              <div><strong>Recorded:</strong> {entry.seller_name || "Cashier"} ({new Date(entry.created_at).toLocaleString()})</div>
+                                              {entry.paid_at && <div style={{ color: "#15803d" }}><strong>Cleared At:</strong> {new Date(entry.paid_at).toLocaleString()}</div>}
+                                              {entry.audit_notes && <div style={{ marginTop: "2px", color: "#0f172a" }}>{entry.audit_notes}</div>}
+                                            </td>
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
+                                </td>
+                              </tr>
+                            )}
+                          </>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
