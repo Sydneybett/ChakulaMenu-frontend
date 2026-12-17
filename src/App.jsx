@@ -193,18 +193,42 @@ export default function App() {
     setShowPwd(false);
   };
 
+  const hashText = async (txt) => {
+    try {
+      if (window.crypto?.subtle) {
+        const buf = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      }
+    } catch (_) {}
+    return btoa(unescape(encodeURIComponent(txt)));
+  };
+
   const handleLogin = async (e) => {
     e.preventDefault();
     if (isBusy) return;
     setAuthError("");
+    const cleanId = loginId.trim().toLowerCase();
+    const pwdHash = await hashText(`${cleanId}:${password}`);
+
     try {
-      const res = await axios.post(`${API_URL}/login/`, { username: loginId, password });
+      if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
+      const res = await axios.post(`${API_URL}/login/`, { username: loginId, password }, { timeout: 7000 });
       localStorage.setItem("chakula_token", res.data.token);
       localStorage.setItem("chakula_user", res.data.display_name);
-      setSellerUser(res.data.display_name);
       const staffFlag = Boolean(res.data.is_staff);
-      setIsStaff(staffFlag);
       localStorage.setItem("cm_is_staff", staffFlag ? "true" : "false");
+      localStorage.setItem(
+        "cm_offline_auth",
+        JSON.stringify({
+          loginId: cleanId,
+          pwdHash,
+          token: res.data.token,
+          displayName: res.data.display_name,
+          isStaff: staffFlag,
+        })
+      );
+      setSellerUser(res.data.display_name);
+      setIsStaff(staffFlag);
       setPassword("");
       setManualLoading(true);
       setAuthMsg("Login successful! Loading ChakulaMenu...");
@@ -212,8 +236,24 @@ export default function App() {
         setToken(res.data.token);
         setAuthMsg("");
         setManualLoading(false);
-      }, 1200);
+      }, 1000);
     } catch (err) {
+      if (isNetworkErr(err)) {
+        const saved = JSON.parse(localStorage.getItem("cm_offline_auth") || "null");
+        if (saved && saved.loginId === cleanId && saved.pwdHash === pwdHash && saved.token) {
+          localStorage.setItem("chakula_token", saved.token);
+          localStorage.setItem("chakula_user", saved.displayName);
+          localStorage.setItem("cm_is_staff", saved.isStaff ? "true" : "false");
+          setSellerUser(saved.displayName);
+          setIsStaff(Boolean(saved.isStaff));
+          setPassword("");
+          setToken(saved.token);
+          notify("Logged in offline using saved device credentials!");
+          return;
+        }
+        setAuthError("Offline: Connect data bundles once on this device to enable offline login for this account.");
+        return;
+      }
       if (err.response?.data?.needs_verification) {
         setEmail(err.response.data.email);
         setAuthMode("login");
