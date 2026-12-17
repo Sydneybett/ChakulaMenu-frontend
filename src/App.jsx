@@ -61,7 +61,7 @@ export default function App() {
   const [newFoodName, setNewFoodName] = useState("");
   const [newFoodPrice, setNewFoodPrice] = useState("");
 
-  const authHeaders = { headers: { Authorization: `Token ${token}` } };
+  const authHeaders = { headers: { Authorization: `Token ${token}` }, timeout: 6000 };
 
   useEffect(() => {
     const reqId = axios.interceptors.request.use(
@@ -95,7 +95,15 @@ export default function App() {
     setTimeout(() => setToast(""), 3500);
   };
 
-  const isNetworkErr = (err) => !navigator.onLine || !err?.response || err.code === "ERR_NETWORK";
+  const isNetworkErr = (err) => {
+    if (!navigator.onLine) return true;
+    if (!err) return true;
+    if (err.offlineFallback) return true;
+    if (!err.response) return true;
+    if (err.code === "ERR_NETWORK" || err.code === "ECONNABORTED") return true;
+    if (String(err.message || "").toLowerCase().includes("network")) return true;
+    return false;
+  };
 
   const enqueueSync = (action) => {
     setSyncQueue((prev) => {
@@ -622,7 +630,7 @@ export default function App() {
 
     if (editingMealId) {
       try {
-        if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+        if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
         await axios.patch(`${API_URL}/logs/${editingMealId}/`, payload, authHeaders);
         notify("Meal record updated!");
         resetMealForm();
@@ -648,7 +656,7 @@ export default function App() {
       }
     } else {
       try {
-        if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+        if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
         await axios.post(`${API_URL}/logs/`, payload, authHeaders);
         notify("Meal saved!");
         resetMealForm();
@@ -697,7 +705,7 @@ export default function App() {
     const nextNotes = log.audit_notes ? `${log.audit_notes}\n${noteLine}` : noteLine;
     const patchData = { is_paid: nextPaid, amount_paid: nextAmountPaid, audit_notes: nextNotes };
     try {
-      if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+      if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
       await axios.patch(`${API_URL}/logs/${log.id}/`, patchData, authHeaders);
       await fetchAllData();
       notify(nextPaid ? "Marked Paid" : "Marked Not Paid");
@@ -751,7 +759,7 @@ export default function App() {
         audit_notes: nextNotes,
       };
       try {
-        if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+        if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
         await axios.patch(`${API_URL}/logs/${log.id}/`, patchData, authHeaders);
       } catch (err) {
         if (!isNetworkErr(err)) throw err;
@@ -849,7 +857,7 @@ export default function App() {
       audit_notes: nextNotes,
     };
     try {
-      if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+      if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
       await axios.patch(`${API_URL}/logs/${log.id}/`, patchData, authHeaders);
       await fetchAllData();
     } catch (err) {
@@ -896,7 +904,7 @@ export default function App() {
           return next;
         });
         try {
-          if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+          if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
           await axios.delete(`${API_URL}/logs/${log.id}/`, authHeaders);
         } catch (err) {
           if (!isNetworkErr(err)) throw err;
@@ -920,7 +928,7 @@ export default function App() {
           audit_notes: nextNotes,
         };
         try {
-          if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+          if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
           await axios.patch(`${API_URL}/logs/${log.id}/`, patchData, authHeaders);
         } catch (err) {
           if (!isNetworkErr(err)) throw err;
@@ -947,7 +955,7 @@ export default function App() {
     saveLocalCache(null, null, updated);
     if (editingMealId === id) resetMealForm();
     try {
-      if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+      if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
       await axios.delete(`${API_URL}/logs/${id}/`, authHeaders);
       notify("Entry deleted");
     } catch (err) {
@@ -961,17 +969,34 @@ export default function App() {
     e.preventDefault();
     if (isBusy) return;
     const payload = { name: newStaffName.trim(), role: newStaffRole.trim() || "Staff" };
-    if (editingStaffId) {
-      await axios.patch(`${API_URL}/staff/${editingStaffId}/`, payload, authHeaders);
-      notify("Staff updated");
-    } else {
-      await axios.post(`${API_URL}/staff/`, payload, authHeaders);
-      notify("Staff added");
+    try {
+      if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
+      if (editingStaffId) {
+        await axios.patch(`${API_URL}/staff/${editingStaffId}/`, payload, authHeaders);
+        notify("Staff updated");
+      } else {
+        await axios.post(`${API_URL}/staff/`, payload, authHeaders);
+        notify("Staff added");
+      }
+      setEditingStaffId(null);
+      setNewStaffName("");
+      setNewStaffRole("Staff");
+      fetchAllData();
+    } catch (err) {
+      if (!isNetworkErr(err)) throw err;
+      if (editingStaffId) {
+        saveLocalCache(staffList.map((s) => (s.id === editingStaffId ? { ...s, ...payload } : s)), null, null);
+        enqueueSync({ method: "PATCH", url: `/staff/${editingStaffId}/`, payload });
+      } else {
+        const tempId = `temp_staff_${Date.now()}`;
+        saveLocalCache([...staffList, { id: tempId, ...payload }], null, null);
+        enqueueSync({ method: "POST", url: "/staff/", payload, tempId });
+      }
+      setEditingStaffId(null);
+      setNewStaffName("");
+      setNewStaffRole("Staff");
+      notify("Staff saved offline — will sync when bundles return.");
     }
-    setEditingStaffId(null);
-    setNewStaffName("");
-    setNewStaffRole("Staff");
-    fetchAllData();
   };
 
   const startEditStaff = (s) => {
@@ -982,26 +1007,51 @@ export default function App() {
 
   const deleteStaff = async (id) => {
     if (isBusy || !window.confirm("Remove this staff member?")) return;
-    await axios.delete(`${API_URL}/staff/${id}/`, authHeaders);
-    notify("Staff removed");
-    fetchAllData();
+    try {
+      if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
+      await axios.delete(`${API_URL}/staff/${id}/`, authHeaders);
+      notify("Staff removed");
+      fetchAllData();
+    } catch (err) {
+      if (!isNetworkErr(err)) throw err;
+      saveLocalCache(staffList.filter((s) => s.id !== id), null, null);
+      enqueueSync({ method: "DELETE", url: `/staff/${id}/` });
+      notify("Staff removed offline — will sync later.");
+    }
   };
 
   const handleSaveFood = async (e) => {
     e.preventDefault();
     if (isBusy) return;
     const payload = { name: newFoodName.trim(), price: Number(newFoodPrice) };
-    if (editingFoodId) {
-      await axios.patch(`${API_URL}/menu/${editingFoodId}/`, payload, authHeaders);
-      notify("Menu item updated");
-    } else {
-      await axios.post(`${API_URL}/menu/`, payload, authHeaders);
-      notify("Menu item added");
+    try {
+      if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
+      if (editingFoodId) {
+        await axios.patch(`${API_URL}/menu/${editingFoodId}/`, payload, authHeaders);
+        notify("Menu item updated");
+      } else {
+        await axios.post(`${API_URL}/menu/`, payload, authHeaders);
+        notify("Menu item added");
+      }
+      setEditingFoodId(null);
+      setNewFoodName("");
+      setNewFoodPrice("");
+      fetchAllData();
+    } catch (err) {
+      if (!isNetworkErr(err)) throw err;
+      if (editingFoodId) {
+        saveLocalCache(null, menuList.map((m) => (m.id === editingFoodId ? { ...m, ...payload } : m)), null);
+        enqueueSync({ method: "PATCH", url: `/menu/${editingFoodId}/`, payload });
+      } else {
+        const tempId = `temp_food_${Date.now()}`;
+        saveLocalCache(null, [...menuList, { id: tempId, ...payload }], null);
+        enqueueSync({ method: "POST", url: "/menu/", payload, tempId });
+      }
+      setEditingFoodId(null);
+      setNewFoodName("");
+      setNewFoodPrice("");
+      notify("Menu saved offline — will sync when bundles return.");
     }
-    setEditingFoodId(null);
-    setNewFoodName("");
-    setNewFoodPrice("");
-    fetchAllData();
   };
 
   const startEditFood = (m) => {
@@ -1012,9 +1062,17 @@ export default function App() {
 
   const deleteFood = async (id) => {
     if (isBusy || !window.confirm("Remove this menu item?")) return;
-    await axios.delete(`${API_URL}/menu/${id}/`, authHeaders);
-    notify("Menu item removed");
-    fetchAllData();
+    try {
+      if (!navigator.onLine) throw Object.assign(new Error("Offline"), { offlineFallback: true });
+      await axios.delete(`${API_URL}/menu/${id}/`, authHeaders);
+      notify("Menu item removed");
+      fetchAllData();
+    } catch (err) {
+      if (!isNetworkErr(err)) throw err;
+      saveLocalCache(null, menuList.filter((m) => m.id !== id), null);
+      enqueueSync({ method: "DELETE", url: `/menu/${id}/` });
+      notify("Menu removed offline — will sync later.");
+    }
   };
 
   const seedDefaultMenu = async () => {
