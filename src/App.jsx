@@ -462,6 +462,8 @@ export default function App() {
         priorUnpaid: 0,
         allTimeUnpaid: 0,
         allTimePaid: 0,
+        allTimeTotal: 0,
+        creditBalance: 0,
         entries: [],
       };
     }
@@ -470,10 +472,14 @@ export default function App() {
   logs.forEach((l) => {
     const paidAmt = getLogPaid(l);
     const balAmt = getLogBalance(l);
+    const totAmt = Number(l.total_amount || 0);
     if (l.date.startsWith(selectedMonth) || balAmt > 0 || paidAmt > 0) {
       ensureStaffEntry(l.staff_name);
-      staffTotalsMap[l.staff_name].allTimeUnpaid += balAmt;
+      staffTotalsMap[l.staff_name].allTimeTotal += totAmt;
       staffTotalsMap[l.staff_name].allTimePaid += paidAmt;
+      const net = staffTotalsMap[l.staff_name].allTimeTotal - staffTotalsMap[l.staff_name].allTimePaid;
+      staffTotalsMap[l.staff_name].allTimeUnpaid = Math.max(net, 0);
+      staffTotalsMap[l.staff_name].creditBalance = Math.max(-net, 0);
       if (!l.date.startsWith(selectedMonth) && (balAmt > 0 || paidAmt > 0)) {
         staffTotalsMap[l.staff_name].priorUnpaid += balAmt;
         staffTotalsMap[l.staff_name].entries.push(l);
@@ -509,6 +515,7 @@ export default function App() {
         priorUnpaid: 0,
         allTimeUnpaid: 0,
         allTimePaid: 0,
+        creditBalance: 0,
         entries: [],
       };
     }
@@ -517,7 +524,9 @@ export default function App() {
     allClearedMap[l.staff_name].paid += paidAmt;
     allClearedMap[l.staff_name].unpaid += balAmt;
     allClearedMap[l.staff_name].allTimePaid += paidAmt;
-    allClearedMap[l.staff_name].allTimeUnpaid += balAmt;
+    const cNet = allClearedMap[l.staff_name].total - allClearedMap[l.staff_name].allTimePaid;
+    allClearedMap[l.staff_name].allTimeUnpaid = Math.max(cNet, 0);
+    allClearedMap[l.staff_name].creditBalance = Math.max(-cNet, 0);
     allClearedMap[l.staff_name].entries.push(l);
   });
   const allClearedClients = Object.values(allClearedMap)
@@ -553,6 +562,12 @@ export default function App() {
     e.preventDefault();
     if (isBusy) return;
     if (!selectedStaff || !selectedFood) return alert("Add staff and food items first.");
+    const staffObj = staffList.find((s) => s.id === Number(selectedStaff));
+    const foodObj = menuList.find((m) => m.id === Number(selectedFood));
+    const calcTotal = Number(quantity) * currentRate;
+    const existingCredit = !editingMealId && staffObj ? (allClearedMap[staffObj.name]?.creditBalance || staffTotalsMap[staffObj.name]?.creditBalance || 0) : 0;
+    const creditApplied = !editingMealId && !isPaid && existingCredit > 0 ? Math.min(existingCredit, calcTotal) : 0;
+    const autoCleared = isPaid || (creditApplied >= calcTotal && calcTotal > 0);
     const payload = {
       date,
       staff: Number(selectedStaff),
@@ -560,11 +575,12 @@ export default function App() {
       quantity: Number(quantity),
       rate: currentRate,
       payment_method: paymentMethod,
-      is_paid: isPaid,
+      is_paid: autoCleared,
+      ...(creditApplied > 0 ? {
+        amount_paid: creditApplied,
+        audit_notes: `[${new Date().toLocaleString()}] Auto-applied ${creditApplied}/= from overpayment credit`,
+      } : {}),
     };
-    const staffObj = staffList.find((s) => s.id === Number(selectedStaff));
-    const foodObj = menuList.find((m) => m.id === Number(selectedFood));
-    const calcTotal = Number(quantity) * currentRate;
 
     if (editingMealId) {
       try {
@@ -1007,6 +1023,9 @@ export default function App() {
         </td>
         <td style={{ color: row.priorUnpaid > 0 ? "#b45309" : "#64748b", fontWeight: 700 }}>{row.priorUnpaid}/=</td>
         <td style={{ color: row.allTimeUnpaid > 0 ? "#b91c1c" : "#15803d", fontWeight: 800 }}>{row.allTimeUnpaid}/=</td>
+        <td style={{ color: row.creditBalance > 0 ? "#0369a1" : "#64748b", fontWeight: 800 }}>
+          {row.creditBalance > 0 ? `+${row.creditBalance}/= Credit` : "0/="}
+        </td>
         <td>
           <label
             style={{
@@ -1154,7 +1173,7 @@ export default function App() {
                 </thead>
                 <tbody>
                   {allClearedClients.filter((r) => r.name.toLowerCase().includes(searchTerm.toLowerCase())).length === 0 ? (
-                    <tr><td colSpan="7">No fully cleared client sheets yet. Individual cleared meal logs are listed below.</td></tr>
+                    <tr><td colSpan="9">No fully cleared client sheets yet. Individual cleared meal logs are listed below.</td></tr>
                   ) : (
                     renderStaffAuditRows(
                       allClearedClients.filter((r) => r.name.toLowerCase().includes(searchTerm.toLowerCase()))
@@ -1176,7 +1195,15 @@ export default function App() {
               </div>
               <div className="grid">
                 <div><label>Date</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></div>
-                <div><label>Staff Member</label><select value={selectedStaff} onChange={(e) => setSelectedStaff(e.target.value)} required>{staffList.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
+                <div>
+                  <label>Staff Member</label>
+                  <select value={selectedStaff} onChange={(e) => setSelectedStaff(e.target.value)} required>
+                    {staffList.map((s) => {
+                      const cr = allClearedMap[s.name]?.creditBalance || staffTotalsMap[s.name]?.creditBalance || 0;
+                      return <option key={s.id} value={s.id}>{s.name}{cr > 0 ? ` (Credit: ${cr}/=)` : ""}</option>;
+                    })}
+                  </select>
+                </div>
                 <div><label>Food Item</label><select value={selectedFood} onChange={(e) => setSelectedFood(e.target.value)} required>{menuList.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.price}/=)</option>)}</select></div>
                 <div><label>Quantity</label><input type="number" min="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} required /></div>
                 <div>
@@ -1226,12 +1253,29 @@ export default function App() {
                 </div>
               </div>
 
+              {Object.values(allClearedMap).filter((r) => r.creditBalance > 0).length > 0 && (
+                <div style={{ background: "#e0f2fe", border: "1.5px solid #7dd3fc", padding: "10px 12px", borderRadius: "8px", marginBottom: "14px" }}>
+                  <div style={{ fontWeight: 800, color: "#0369a1", marginBottom: "4px", fontSize: "0.88rem" }}>
+                    Staff with Overpaid / Advance Credit (Ready for Tomorrow):
+                  </div>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    {Object.values(allClearedMap)
+                      .filter((r) => r.creditBalance > 0)
+                      .map((r) => (
+                        <span key={r.name} style={{ background: "white", color: "#0369a1", border: "1px solid #bae6fd", padding: "4px 10px", borderRadius: "999px", fontWeight: 700, fontSize: "0.82rem" }}>
+                          {r.name}: +{r.creditBalance}/=
+                        </span>
+                      ))}
+                  </div>
+                </div>
+              )}
+
               <div style={{ overflowX: "auto" }}>
                 <table>
-                  <thead><tr><th>Staff Member</th><th>Month Items</th><th>Month Total</th><th>Month Paid</th><th>Prior Balance</th><th>Total Balance Due</th><th>Cleared</th></tr></thead>
+                  <thead><tr><th>Staff Member</th><th>Month Items</th><th>Month Total</th><th>Month Paid</th><th>Prior Balance</th><th>Total Balance Due</th><th>Overpaid Credit</th><th>Cleared</th></tr></thead>
                   <tbody>
                     {activeStaffRows.length === 0 ? (
-                      <tr><td colSpan="7">All staff balances are cleared for {selectedMonth}!</td></tr>
+                      <tr><td colSpan="9">All staff balances are cleared for {selectedMonth}!</td></tr>
                     ) : (
                       renderStaffAuditRows(activeStaffRows)
                     )}
