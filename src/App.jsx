@@ -668,8 +668,8 @@ export default function App() {
     );
     if (input === null) return;
     const amountPaidNow = Number(input);
-    if (!Number.isFinite(amountPaidNow) || amountPaidNow <= 0 || amountPaidNow > totalUnpaid) {
-      return alert(`Please enter a valid amount between 1 and ${totalUnpaid}.`);
+    if (!Number.isFinite(amountPaidNow) || amountPaidNow <= 0) {
+      return alert("Please enter a valid amount greater than 0.");
     }
 
     const unpaidLogs = logs
@@ -714,11 +714,37 @@ export default function App() {
       remaining -= applied;
     }
 
+    if (remaining > 0) {
+      const latestStaffLog = logs
+        .filter((l) => l.staff_name === staffName)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)[0];
+      if (latestStaffLog) {
+        const extraPaidTotal = getLogPaid(latestStaffLog) + remaining;
+        const noteLine = `[${stamp}] Advance/Overpayment +${remaining}/= (Total Paid: ${extraPaidTotal}/=) by ${sellerUser}`;
+        const nextNotes = latestStaffLog.audit_notes ? `${latestStaffLog.audit_notes}\n${noteLine}` : noteLine;
+        const patchData = { amount_paid: extraPaidTotal, is_paid: true, audit_notes: nextNotes };
+        try {
+          if (!navigator.onLine) throw { code: "ERR_NETWORK" };
+          await axios.patch(`${API_URL}/logs/${latestStaffLog.id}/`, patchData, authHeaders);
+        } catch (err) {
+          if (!isNetworkErr(err)) throw err;
+          enqueueSync({ method: "PATCH", url: `/logs/${latestStaffLog.id}/`, payload: patchData });
+        }
+        setLogs((prev) => {
+          const next = prev.map((item) => (item.id === latestStaffLog.id ? { ...item, ...patchData } : item));
+          localStorage.setItem("cm_logs", JSON.stringify(next));
+          return next;
+        });
+      }
+    }
+
     if (navigator.onLine) await fetchAllData();
     const finalBalance = totalUnpaid - amountPaidNow;
     notify(
-      finalBalance === 0
-        ? `${staffName}'s balance cleared!`
+      finalBalance <= 0
+        ? finalBalance < 0
+          ? `${staffName}'s balance cleared with ${Math.abs(finalBalance)}/= advance credit!`
+          : `${staffName}'s balance cleared!`
         : `Recorded ${amountPaidNow}/= for ${staffName}. Remaining balance: ${finalBalance}/=`
     );
   };
