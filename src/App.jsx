@@ -723,7 +723,7 @@ export default function App() {
                                 disabled={isBusy}
                                 onClick={() => markStaffMonthPaid(row.name)}
                               >
-                                Clear ({row.unpaid}/=)
+                                Mark Cleared ({row.unpaid}/=)
                               </button>
                             ) : (
                               <span style={{ color: "#15803d", fontWeight: 800, fontSize: "0.85rem" }}>
